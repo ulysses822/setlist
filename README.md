@@ -79,6 +79,12 @@ against Spotify.](docs/screenshots/library.png)
   off. It lives in **your data repo**, not the app's code, so your history and its
   secrets stay with your private data. The Setup screen installs it and mints a
   minimal-scope token with one click each.
+- The **History** tab reads that log back two ways. **Log** is every play, newest first,
+  filterable, with the songs no playlist holds any more marked. **Charts** is a timeline
+  you drill into — all time by week, then a month by day, then a single week — alongside a
+  weekday-by-hour grid that averages your listening into a typical week and becomes that
+  week's actual hours once you have drilled that far. Every day-grained chart shares one
+  scale, so a quiet week still looks quiet next to the month it came from.
 
 ## How it compares
 
@@ -108,7 +114,7 @@ that does it properly — several of them do it very well.
 | You want | Use | Why not Setlist |
 |---|---|---|
 | To theme or reskin Spotify, or add UI tweaks to the client | [spicetify](https://github.com/spicetify/cli) | Setlist is a separate app; it doesn't touch the Spotify client at all |
-| Listening **statistics** — dashboards, top artists, listening time, several users, your complete history | [your_spotify](https://github.com/Yooooomi/your_spotify) | Setlist's history log is a curation aid ("what am I not playing?"), not a stats product, and it only knows what it has logged since you installed it |
+| Listening **statistics** — listening time, per-artist and per-album breakdowns, imported lifetime history, several users | [your_spotify](https://github.com/Yooooomi/your_spotify) | Setlist's History tab answers "when do I listen, and what am I not playing?" and stops there. It has no artist or album rollups, no imported history, one user, and it only knows what it has logged since you installed it |
 | Richer per-track data — Spotify's own audio features, play counts, genres, Last.fm scrobbles — or self-updating rule-based playlists | [sort-play](https://github.com/hoeci/sort-play) | Running inside the Spotify client lets it read data the public Web API doesn't expose. Setlist uses ReccoBeats, whose coverage is patchier, and has no rule-based playlists |
 | To tag and rate tracks with your own vocabulary | [tagify](https://github.com/alexk218/tagify) | Setlist *measures* tracks; it doesn't let you annotate them |
 | To manage local audio files rather than a Spotify library | [Playlist-Manager-SMP](https://github.com/regorxxx/Playlist-Manager-SMP) | Setlist manages Spotify playlists and has no concept of a file on disk being a song |

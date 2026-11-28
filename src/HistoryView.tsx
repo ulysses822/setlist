@@ -13,6 +13,8 @@
 
 import { useMemo, useState } from "react";
 import { api, type PlayLog } from "./api";
+import HistoryStats from "./HistoryStats";
+import type { Selection } from "./historyStats";
 import { isLocalTrack } from "./metricsCalc";
 import { useNowPlaying } from "./player";
 
@@ -22,16 +24,27 @@ import { useNowPlaying } from "./player";
 const MAX_ROWS = 500;
 
 type Scope = "all" | "outside";
+type View = "log" | "charts";
 
 /** Survives the tab switch. Changing tabs unmounts this view entirely — App renders a
  *  different tree per tab — so component state goes with it and the log would have to be
  *  read again every time you came back. Module scope rather than a provider because nothing
  *  outside this view wants any of it, and rather than loading on mount because the read
  *  walks the whole log and every playlist. `prefs.ts` keeps its cache the same way. */
-const remembered: { log: PlayLog | null; filter: string; scope: Scope } = {
+const remembered: {
+  log: PlayLog | null;
+  filter: string;
+  scope: Scope;
+  view: View;
+  /** Where the charts were drilled to. Kept here with the rest so coming back to the tab
+   *  lands on the week you were reading, not at the top of the ladder. */
+  sel: Selection;
+} = {
   log: null,
   filter: "",
   scope: "all",
+  view: "log",
+  sel: { level: "all" },
 };
 
 export default function HistoryView() {
@@ -40,6 +53,8 @@ export default function HistoryView() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilterState] = useState(remembered.filter);
   const [scope, setScopeState] = useState<Scope>(remembered.scope);
+  const [view, setViewState] = useState<View>(remembered.view);
+  const [sel, setSelState] = useState<Selection>(remembered.sel);
 
   // Written through on every change, so what comes back is what you left.
   const setLog = (v: PlayLog | null) => {
@@ -53,6 +68,14 @@ export default function HistoryView() {
   const setScope = (v: Scope) => {
     remembered.scope = v;
     setScopeState(v);
+  };
+  const setView = (v: View) => {
+    remembered.view = v;
+    setViewState(v);
+  };
+  const setSel = (v: Selection) => {
+    remembered.sel = v;
+    setSelState(v);
   };
 
   const player = useNowPlaying();
@@ -133,78 +156,99 @@ export default function HistoryView() {
             </button>
           </p>
 
-          <div className="lib-controls">
-            <input
-              className="filter"
-              name="history-filter"
-              aria-label="Filter by title or artist"
-              placeholder="Filter by title or artist…"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
-            <div className="lib-sort">
-              <button
-                className={`seg ${scope === "all" ? "active" : ""}`}
-                onClick={() => setScope("all")}
-              >
-                All plays
-              </button>
-              <button
-                className={`seg ${scope === "outside" ? "active" : ""}`}
-                onClick={() => setScope("outside")}
-              >
-                Not in a playlist
-              </button>
-            </div>
+          <div className="lib-sort history-views">
+            <button
+              className={`seg ${view === "log" ? "active" : ""}`}
+              onClick={() => setView("log")}
+            >
+              Log
+            </button>
+            <button
+              className={`seg ${view === "charts" ? "active" : ""}`}
+              onClick={() => setView("charts")}
+            >
+              Charts
+            </button>
           </div>
 
-          <p className="hint">
-            {matches.length.toLocaleString()}
-            {matches.length === 1 ? " play" : " plays"}
-            {matches.length > MAX_ROWS && ` · showing the most recent ${MAX_ROWS}`}
-          </p>
+          {view === "charts" && <HistoryStats log={log} sel={sel} onSelect={setSel} />}
 
-          <ol className="play-log">
-            {matches.slice(0, MAX_ROWS).map((p) => (
-              // played_at is unique per track from Spotify's own history, so the pair is a
-              // stable key even though the same song appears many times.
-              <li
-                key={`${p.track_id}|${p.played_at}`}
-                className={`play-row ${player?.isPlaying(p.track_id) ? "playing" : ""}`}
-              >
-                <span className="play-when" title={new Date(p.played_at).toLocaleString()}>
-                  {new Date(p.played_at).toLocaleString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
-                <button
-                  className="lib-play"
-                  title={isLocalTrack(p.track_id) ? "Local file" : "Play"}
-                  disabled={isLocalTrack(p.track_id)}
-                  onClick={() => player?.play(null, null, [p.track_id])}
-                >
-                  ▶
-                </button>
-                <span className="play-title">{p.title || p.track_id}</span>
-                <span className="play-artist">{p.artists.join(", ")}</span>
-                {!p.in_library && (
-                  <span className="play-outside" title="Not in any of your playlists">
-                    not in a playlist
-                  </span>
-                )}
-              </li>
-            ))}
-          </ol>
+          {view === "log" && (
+            <>
+              <div className="lib-controls">
+                <input
+                  className="filter"
+                  name="history-filter"
+                  aria-label="Filter by title or artist"
+                  placeholder="Filter by title or artist…"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+                <div className="lib-sort">
+                  <button
+                    className={`seg ${scope === "all" ? "active" : ""}`}
+                    onClick={() => setScope("all")}
+                  >
+                    All plays
+                  </button>
+                  <button
+                    className={`seg ${scope === "outside" ? "active" : ""}`}
+                    onClick={() => setScope("outside")}
+                  >
+                    Not in a playlist
+                  </button>
+                </div>
+              </div>
 
-          {matches.length === 0 && (
-            <p className="hint pad">
-              {scope === "outside"
-                ? "Every play is a song you still have in a playlist."
-                : "No plays match that filter."}
-            </p>
+              <p className="hint">
+                {matches.length.toLocaleString()}
+                {matches.length === 1 ? " play" : " plays"}
+                {matches.length > MAX_ROWS && ` · showing the most recent ${MAX_ROWS}`}
+              </p>
+
+              <ol className="play-log">
+                {matches.slice(0, MAX_ROWS).map((p) => (
+                  // played_at is unique per track from Spotify's own history, so the pair is a
+                  // stable key even though the same song appears many times.
+                  <li
+                    key={`${p.track_id}|${p.played_at}`}
+                    className={`play-row ${player?.isPlaying(p.track_id) ? "playing" : ""}`}
+                  >
+                    <span className="play-when" title={new Date(p.played_at).toLocaleString()}>
+                      {new Date(p.played_at).toLocaleString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                    <button
+                      className="lib-play"
+                      title={isLocalTrack(p.track_id) ? "Local file" : "Play"}
+                      disabled={isLocalTrack(p.track_id)}
+                      onClick={() => player?.play(null, null, [p.track_id])}
+                    >
+                      ▶
+                    </button>
+                    <span className="play-title">{p.title || p.track_id}</span>
+                    <span className="play-artist">{p.artists.join(", ")}</span>
+                    {!p.in_library && (
+                      <span className="play-outside" title="Not in any of your playlists">
+                        not in a playlist
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+
+              {matches.length === 0 && (
+                <p className="hint pad">
+                  {scope === "outside"
+                    ? "Every play is a song you still have in a playlist."
+                    : "No plays match that filter."}
+                </p>
+              )}
+            </>
           )}
         </section>
       )}

@@ -43,6 +43,15 @@
 
   --scroll-thumb: #323a47;
   --scroll-thumb-hover: #424c5b;
+
+  /* The listening heatmap's ramp. Five steps rather than a gradient so a cell's shade can
+     be read back off the legend, and monotonic in lightness so "more" reads as brighter
+     against the dark surface. */
+  --heat-1: #1a3a28;
+  --heat-2: #15603a;
+  --heat-3: #178a42;
+  --heat-4: #1db954;
+  --heat-5: #5ee08f;
   --chart-axis: #4a5563;
   --chart-leader: #3c4654;
   --radar-goal: #cdd6f4;
@@ -96,6 +105,15 @@
 
   --scroll-thumb: #c2cad3;
   --scroll-thumb-hover: #a8b2bd;
+
+  /* The ramp has to invert, not just darken: on white, "more" has to read as *darker*, so
+     the dark theme's ladder run the other way would put the busiest hours in the palest
+     cells. Lightness falls monotonically from step 1 to step 5. */
+  --heat-1: #cdf0dd;
+  --heat-2: #8fd9ad;
+  --heat-3: #3fbd76;
+  --heat-4: #12934a;
+  --heat-5: #0a5c2e;
   --chart-axis: #b6bfc9;
   --chart-leader: #ccd3da;
   --radar-goal: #3a4a63;
@@ -279,6 +297,230 @@ body {
   padding: 1px 8px;
   font-size: 11px;
   white-space: nowrap;
+}
+
+/* ---- History charts -------------------------------------------------------------------
+   The timeline is HTML rather than SVG: the bars are the drill-down control, and a <button>
+   brings focus, keyboard activation and the native tooltip with it, none of which an <rect>
+   does without being rebuilt by hand. */
+
+.history-views {
+  margin: 12px 0 4px;
+}
+
+/* The only visible state the charts keep. Each ancestor is a link back up the ladder. */
+.crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin: 14px 0 4px;
+}
+
+.crumb .sep {
+  color: var(--border);
+}
+
+.crumb .here {
+  font-weight: 600;
+}
+
+.crumb-count {
+  color: var(--muted);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0 2px;
+}
+
+.chart-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.chart-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.tl {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  margin-top: 8px;
+}
+
+/* Equal columns that may shrink to nothing: a six-month log is 26 bars, a month is 31, and
+   both have to fit the same card without a scrollbar. */
+.tl-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.tl-track {
+  height: 120px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+/* Capped because the column is a seventh of the card at week level: without this a week of
+   plays is seven doors rather than seven bars. The column keeps its full width so the tick
+   underneath still centres on the bar. */
+.tl-bar {
+  width: 100%;
+  max-width: 54px;
+  min-height: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px 3px 1px 1px;
+  background: var(--accent);
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.tl-bar.flat {
+  cursor: default;
+}
+
+/* A day with nothing on it is the signal the whole chart exists for, so it gets a rule in
+   the border colour rather than a short accent bar that would read as "one or two plays". */
+.tl-bar.zero {
+  background: var(--border);
+  border-radius: 1px;
+  min-height: 0;
+}
+
+.tl-bar:hover,
+.tl-bar:focus-visible {
+  background: var(--accent-2);
+}
+
+.tl-bar.zero:hover,
+.tl-bar.zero:focus-visible {
+  background: var(--hover-ring);
+}
+
+.tl-tick {
+  margin-top: 5px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.hm {
+  margin-top: 8px;
+}
+
+.hm-row {
+  display: grid;
+  grid-template-columns: 34px repeat(24, 1fr);
+  gap: 2px;
+  align-items: center;
+  margin-bottom: 2px;
+}
+
+.hm-day {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* A fixed height rather than a square: squares come out 38px across a full-width card, and
+   seven rows of those is a quilt rather than a density plot. */
+.hm-cell {
+  display: block;
+  height: 24px;
+  border-radius: 3px;
+}
+
+/* Outlined rather than filled, so an hour nobody listens in is visibly absent from the ramp
+   instead of being its first step. */
+.hm-cell.zero {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+.hm-axis {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.heat-scale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.heat-scale i {
+  display: block;
+  width: 22px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+.top-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.top-row {
+  display: grid;
+  grid-template-columns: 20px 1.5fr 1fr 160px 36px 130px;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 14px;
+}
+
+.top-title,
+.top-artist {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-artist {
+  color: var(--muted);
+}
+
+.top-bar {
+  background: var(--border-soft);
+  border-radius: 999px;
+  height: 7px;
+}
+
+.top-bar i {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.top-n {
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .card {
