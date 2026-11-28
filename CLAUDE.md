@@ -161,10 +161,15 @@ can stay synchronous during render.
 
 Three top-level tabs: Setup and Library, plus `HistoryView` for the listening log. History
 is a tab rather than part of Library because the two hold different sets — the log keeps
-plays of songs you removed, heard elsewhere, or never had.
+plays of songs you removed, heard elsewhere, or never had. It switches between the log list
+and `HistoryStats`, whose shaping lives in `historyStats.ts`: that module buckets by *local*
+time deliberately (a UTC hour column answers "when do I listen" wrongly, and differently
+either side of a DST boundary), and every day-grained chart shares one scale across the
+whole log rather than renormalising per selection.
 
 Pure logic lives in `.ts` modules with `.test.ts` beside them (`playlistDiff`, `lint`,
-`metricsCalc`, `format`) — node environment, no jsdom. Rendering is untested.
+`metricsCalc`, `format`, `historyStats`) — node environment, no jsdom. Rendering is
+untested.
 
 ## Conventions
 

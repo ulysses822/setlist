@@ -1,0 +1,232 @@
+// The charts half of the History tab: one timeline and one weekday-by-hour profile, both
+// following a single selection.
+//
+// Two charts rather than one per time frame. A timeline answers questions about absolute
+// position — am I listening more than I was, when did I stop — so its grain follows the
+// zoom. A profile answers questions about position within a cycle — when in the day, which
+// days of the week — so it stays the same shape at every zoom and only changes what it is
+// averaging over. The breadcrumb is the only visible state; there is no mode to switch.
+//
+// Nothing here reads the data folder. Everything is derived from the log the tab already
+// loaded, so drilling costs a re-render and no IPC.
+
+import { useMemo } from "react";
+import type { PlayLog } from "./api";
+import {
+  buildDays,
+  heatStep,
+  monthLabel,
+  profile,
+  type Selection,
+  selectedDays,
+  timeline,
+  topTracks,
+  weekdayName,
+  weekLabel,
+} from "./historyStats";
+import { isLocalTrack } from "./metricsCalc";
+import { useNowPlaying } from "./player";
+
+const TOP_N = 8;
+
+interface Props {
+  log: PlayLog;
+  sel: Selection;
+  onSelect: (sel: Selection) => void;
+}
+
+/** What the selection is called, for the breadcrumb and the chart notes. */
+function title(sel: Selection): string {
+  if (sel.level === "all") return "All time";
+  if (sel.level === "month") return monthLabel(sel.key);
+  return weekLabel(sel.key);
+}
+
+export default function HistoryStats({ log, sel, onSelect }: Props) {
+  const player = useNowPlaying();
+
+  const days = useMemo(() => buildDays(log.plays), [log]);
+  const picked = useMemo(() => selectedDays(days, sel), [days, sel]);
+  const tl = useMemo(() => timeline(days, sel), [days, sel]);
+  // Averaged at every rung but the week, where the selection already holds one of each
+  // weekday and the mean would just be the count under a misleading label.
+  const averaged = sel.level !== "week";
+  const prof = useMemo(() => profile(picked, averaged), [picked, averaged]);
+  const top = useMemo(
+    () => topTracks(log.plays, new Set(picked.map((d) => d.iso)), TOP_N),
+    [log, picked]
+  );
+
+  const plays = picked.reduce((a, d) => a + d.total, 0);
+  const topMax = top.length > 0 ? top[0].count : 1;
+
+  if (days.length === 0) {
+    return (
+      <p className="hint pad">
+        Nothing to chart yet — the log has no plays with a timestamp these charts can read.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <div className="crumb">
+        {sel.level !== "all" && (
+          <>
+            <button className="link" onClick={() => onSelect({ level: "all" })}>
+              All time
+            </button>
+            <span className="sep">›</span>
+          </>
+        )}
+        {sel.level === "week" && (
+          <>
+            <button
+              className="link"
+              onClick={() => onSelect({ level: "month", key: sel.key.slice(0, 7) })}
+            >
+              {monthLabel(sel.key.slice(0, 7))}
+            </button>
+            <span className="sep">›</span>
+          </>
+        )}
+        <span className="here">{title(sel)}</span>
+        <span className="crumb-count">
+          {plays.toLocaleString()} {plays === 1 ? "play" : "plays"} · {picked.length}{" "}
+          {picked.length === 1 ? "day" : "days"}
+        </span>
+      </div>
+
+      {picked.length === 0 ? (
+        <p className="hint pad">
+          The log doesn&apos;t cover {title(sel)} any more. Go back to all time to start again.
+        </p>
+      ) : (
+        <>
+          <div className="chart-head">
+            <h3>Plays over time</h3>
+            <span className="chart-note">
+              {tl.grain === "week"
+                ? "one bar per week · click a bar to open its month"
+                : sel.level === "month"
+                  ? "one bar per day · click a bar to open its week"
+                  : "one bar per day, on the same scale as the month it came from"}
+            </span>
+          </div>
+          <div className="tl">
+            {tl.bars.map((b) => {
+              const tip = `${b.label} · ${b.value === 0 ? "no plays" : `${b.value} plays`}`;
+              // A zero column is drawn as a flat rule rather than a 2px bar, so a day off
+              // reads as a gap instead of as "one or two".
+              const style = { height: b.value === 0 ? "2px" : `${Math.max(3, (b.value / tl.scale) * 100)}%` };
+              return (
+                <div className="tl-col" key={b.label}>
+                  <div className="tl-track">
+                    {b.into ? (
+                      <button
+                        className={`tl-bar ${b.value === 0 ? "zero" : ""}`}
+                        style={style}
+                        title={tip}
+                        aria-label={tip}
+                        onClick={() => onSelect(b.into as Selection)}
+                      />
+                    ) : (
+                      <div
+                        className={`tl-bar flat ${b.value === 0 ? "zero" : ""}`}
+                        style={style}
+                        title={tip}
+                      />
+                    )}
+                  </div>
+                  <span className="tl-tick">{b.tick}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="chart-head">
+            <h3>{averaged ? "A typical week" : "That week, hour by hour"}</h3>
+            <span className="chart-note">
+              {averaged
+                ? `average plays per hour across ${sel.level === "all" ? "the whole log" : title(sel)}`
+                : "the plays themselves, not an average"}
+            </span>
+          </div>
+          <div className="hm">
+            {prof.grid.map((row, dow) => (
+              <div className="hm-row" key={dow}>
+                <span className="hm-day">{weekdayName(dow)}</span>
+                {row.map((v, h) => {
+                  const step = heatStep(v, prof.max);
+                  const shown =
+                    v <= 0
+                      ? "no plays"
+                      : averaged
+                        ? `${v.toFixed(1)} plays on average`
+                        : `${v} ${v === 1 ? "play" : "plays"}`;
+                  return (
+                    <i
+                      key={h}
+                      className={`hm-cell ${step === 0 ? "zero" : ""}`}
+                      style={step === 0 ? undefined : { background: `var(--heat-${step})` }}
+                      title={`${weekdayName(dow)} ${String(h).padStart(2, "0")}:00 — ${shown}`}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+            <div className="hm-row hm-axis">
+              <span />
+              {Array.from({ length: 24 }, (_, h) => (
+                <span key={h}>{h % 6 === 0 ? String(h).padStart(2, "0") : ""}</span>
+              ))}
+            </div>
+          </div>
+          <div className="heat-scale">
+            <span>fewer</span>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <i key={n} style={{ background: `var(--heat-${n})` }} />
+            ))}
+            <span>more</span>
+          </div>
+
+          {top.length > 0 && (
+            <>
+              <div className="chart-head">
+                <h3>What you played</h3>
+                <span className="chart-note">
+                  most played {sel.level === "all" ? "overall" : `in ${title(sel)}`}
+                </span>
+              </div>
+              <ol className="top-list">
+                {top.map((t) => (
+                  <li className="top-row" key={t.id}>
+                    <button
+                      className="lib-play"
+                      title={isLocalTrack(t.id) ? "Local file" : "Play"}
+                      disabled={isLocalTrack(t.id)}
+                      onClick={() => player?.play(null, null, [t.id])}
+                    >
+                      ▶
+                    </button>
+                    <span className="top-title">{t.title}</span>
+                    <span className="top-artist">{t.artists.join(", ")}</span>
+                    <span className="top-bar">
+                      <i style={{ width: `${(t.count / topMax) * 100}%` }} />
+                    </span>
+                    <span className="top-n">{t.count}</span>
+                    {!t.inLibrary && (
+                      <span className="play-outside" title="Not in any of your playlists">
+                        not in a playlist
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
