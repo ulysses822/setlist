@@ -16,6 +16,7 @@
 // `HistoryStats.ts` first and lands on `historyStats.ts` instead of this file. Linux CI
 // cannot see it — `fileNames.test.ts` is the guard that can.
 
+import RowPlayButton from "./RowPlayButton";
 import { useMemo } from "react";
 import type { PlayLog } from "./api";
 import {
@@ -207,14 +208,12 @@ export default function HistoryCharts({ log, sel, onSelect }: Props) {
               <ol className="top-list">
                 {top.map((t) => (
                   <li className="top-row" key={t.id}>
-                    <button
-                      className="lib-play"
+                    <RowPlayButton
+                      trackId={t.id}
                       title={isLocalTrack(t.id) ? "Local file" : "Play"}
                       disabled={isLocalTrack(t.id)}
-                      onClick={() => player?.play(null, null, [t.id])}
-                    >
-                      ▶
-                    </button>
+                      onPlay={() => player?.play(null, null, [t.id])}
+                    />
                     <span className="top-title">{t.title}</span>
                     <span className="top-artist">{t.artists.join(", ")}</span>
                     <span className="top-bar">

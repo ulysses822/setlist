@@ -156,6 +156,13 @@ async function fetchRecent(accessToken) {
       // Absent for anything that wasn't relinked, which is most plays.
       track_id: it.track.linked_from?.uri ?? it.track.uri,
       played_at: it.played_at,
+      // The recording's own identifier, which is what finally makes this join sound. An id
+      // names a *release*: the same recording sits in the catalogue under several, and
+      // which one Spotify hands back here is not ours to control — the `linked_from` above
+      // only helps when Spotify says it relinked, and this endpoint is not one the relinking
+      // docs cover. An ISRC names the recording itself, so it matches across releases
+      // whatever id comes through. Null for a track Spotify has no code for.
+      isrc: it.track.external_ids?.isrc ?? null,
       title: it.track.name ?? "",
       artists: Array.isArray(it.track.artists) ? it.track.artists.map((a) => a.name) : [],
     }));

@@ -2,6 +2,7 @@
 // played it, so you can find tracks worth pruning. Curation aid, not a stats dashboard —
 // the signal is "last played" / "never played", honest about the logging window.
 
+import RowPlayButton from "./RowPlayButton";
 import { useEffect, useMemo, useState } from "react";
 import type { HistoryReport, NamedPlaylist, PlayStat, TrackEntry } from "./api";
 import { bareId, isLocalTrack } from "./metricsCalc";
@@ -297,14 +298,12 @@ export default function StaleView({
                         })
                       }
                     />
-                    <button
-                      className="lib-play"
+                    <RowPlayButton
+                      trackId={track.id}
                       title={local ? "Local file" : unavailable ? "Unavailable on Spotify" : "Play"}
                       disabled={local || unavailable}
-                      onClick={() => player?.play(null, null, [track.id])}
-                    >
-                      ▶
-                    </button>
+                      onPlay={() => player?.play(null, null, [track.id])}
+                    />
                     <span className="lib-title">
                       <span className="t-title-text">{track.title}</span>
                       {local && <span className="local-tag">local</span>}

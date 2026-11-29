@@ -412,6 +412,11 @@ body {
 }
 
 .tl-tick {
+  /* Fixed, not auto: the row is bottom-aligned, so a column whose tick has text would
+     otherwise be taller than its neighbours and lift its own bar off the baseline — the
+     six labelled months sat visibly higher than the weeks between them. */
+  height: 14px;
+  line-height: 14px;
   margin-top: 5px;
   text-align: center;
   color: var(--muted);
@@ -889,7 +894,13 @@ body {
   cursor: help;
 }
 
+/* Without the flex pair this is only `flex: 0 1 auto` with `min-height: auto`, so a long
+   page grows the shell instead of scrolling inside it and pushes the playbar off the
+   bottom of the window. `.library` carries the same pair, which is why the editor pinned
+   the bar correctly and History and Setup did not. */
 .shell .app {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -2214,6 +2225,13 @@ body {
   font-size: 12px;
 }
 
+.lib-play .ico,
+.t-play .ico {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
 .lib-play:hover:not(:disabled) {
   color: var(--accent);
 }
@@ -3283,10 +3301,8 @@ button.status-badge:hover {
   height: 24px;
 }
 
-/* Optically center the play triangle inside the circle. */
-.pb-btn.play .ico-play {
-  transform: translateX(1px);
-}
+/* The play triangle's optical centring is in its own path now — see IcoPlay in player.tsx
+   for the measurements. A CSS nudge here would not scale to the 13px copy on a list row. */
 
 .pb-seek {
   display: flex;

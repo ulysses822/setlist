@@ -11,6 +11,7 @@
 // read back after the track has left the library, and why this view never needs the
 // playlist files for anything except the "in library" mark.
 
+import RowPlayButton from "./RowPlayButton";
 import { useMemo, useState } from "react";
 import { api, type PlayLog } from "./api";
 import HistoryCharts from "./HistoryCharts";
@@ -222,14 +223,12 @@ export default function HistoryView() {
                         minute: "2-digit",
                       })}
                     </span>
-                    <button
-                      className="lib-play"
+                    <RowPlayButton
+                      trackId={p.track_id}
                       title={isLocalTrack(p.track_id) ? "Local file" : "Play"}
                       disabled={isLocalTrack(p.track_id)}
-                      onClick={() => player?.play(null, null, [p.track_id])}
-                    >
-                      ▶
-                    </button>
+                      onPlay={() => player?.play(null, null, [p.track_id])}
+                    />
                     <span className="play-title">{p.title || p.track_id}</span>
                     <span className="play-artist">{p.artists.join(", ")}</span>
                     {!p.in_library && (
