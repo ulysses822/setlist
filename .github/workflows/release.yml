@@ -4,9 +4,15 @@ name: Release
 #
 # **Run by hand, from the Actions tab.** A push is not a release: pushes are gated by
 # `ci.yml` and accumulate, and a release gathers up however many of them have landed since
-# the last one. So the version in the manifests is what the working tree *would* publish,
-# not what is published — bump it as behaviour changes, and release when there is something
-# worth releasing.
+# the last one.
+#
+# Give it a `version` and it bumps the manifests itself, commits that, and pushes once the
+# build has passed. That replaces a second pull request whose whole content was five version
+# strings — one that cost a CI run, a supply-chain audit (both lockfiles change, so the path
+# filter fires, though a version string cannot alter an advisory verdict) and a code scan,
+# to review a change no human reads. Leave `version` empty to release the manifests exactly
+# as they stand, which is what to do when retrying a release that failed after its bump
+# landed.
 #
 # The tag is derived from the manifests rather than supplied by hand, and `gh release create`
 # cuts it at the commit that was actually built. Requiring a human to create a matching tag
@@ -21,6 +27,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: "Bump to this first, e.g. 0.2.8. Empty releases the manifests as they stand."
+        type: string
+        default: ""
       publish:
         description: Publish immediately instead of leaving a draft to read first
         type: boolean
@@ -43,6 +53,20 @@ jobs:
       # Pinned to a full commit SHA, not a mutable tag, for the same reason as the other
       # workflows: a hijacked tag must not be able to inject code into CI.
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      # Before the version is read, so everything downstream — the gates, the build, the tag
+      # — sees the number being released rather than the one before it. Committed here and
+      # pushed only after the build passes, so a failed release leaves the branch untouched
+      # rather than claiming a version that never shipped.
+      - name: Bump the version
+        if: inputs.version != ''
+        env:
+          NEXT: ${{ inputs.version }}
+        run: |
+          node scripts/bump-version.mjs "$NEXT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Bump to $NEXT"
 
       # Done before anything is built, so a version problem costs seconds rather than a
       # five-minute Windows compile. `ci.yml` has a job that keeps these five in step on
@@ -117,6 +141,7 @@ jobs:
       - name: Syntax-check the standalone scripts
         run: |
           node --check scripts/get-refresh-token.mjs
+          node --check scripts/bump-version.mjs
           node --check templates/poll-plays.mjs
 
       - name: Formatting
@@ -134,6 +159,15 @@ jobs:
       # Runs tsc + vite build first (tauri.conf.json's beforeBuildCommand), then cargo, then
       # the NSIS and WiX bundlers. The only job that compiles the app in release mode.
       - run: npm run tauri build
+
+      # Only now, with a built installer in hand. A plain push, never forced: if the branch
+      # moved while this ran, the release fails having published nothing, which is the right
+      # way round — the alternative is a tag pointing at a commit that overwrote someone's
+      # work. The tag below needs this commit to exist on the remote before it can point at
+      # it.
+      - name: Push the bump
+        if: inputs.version != ''
+        run: git push origin HEAD:"$GITHUB_REF_NAME"
 
       # Drafted by default so the notes can be read, and edited, before the release is
       # visible; `publish: true` on the dispatch skips that.
@@ -165,8 +199,11 @@ jobs:
             draft=
           fi
 
+          # `git rev-parse HEAD`, not $GITHUB_SHA: with a bump, HEAD is the commit just
+          # pushed and $GITHUB_SHA is its parent, which would tag a tree whose manifests
+          # still carry the previous version. Without one the two are the same commit.
           gh release create "$TAG" "$setup" \
             $draft \
-            --target "$GITHUB_SHA" \
+            --target "$(git rev-parse HEAD)" \
             --title "Setlist $TAG" \
             --notes-file release-notes.md
