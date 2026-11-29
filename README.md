@@ -206,7 +206,9 @@ convention, and why the Windows-only build isn't a bug to be fixed in passing.
 ### The listening-history logger (optional)
 
 The logger runs in **your data repo's** GitHub Actions, keeping personal play history and
-its CI secrets out of the app's code repo. Open **Setup → Listening-history logger** and:
+its CI secrets out of the app's code repo. That also means the copy that runs is the one in
+your data repo: when a Setlist release changes the logger, install it again from Setup and
+push, or the old one keeps running. Open **Setup → Listening-history logger** and:
 
 1. **Install logger** — writes `.github/workflows/poll-plays.yml` and
    `scripts/poll-plays.mjs` into your data folder. Commit and push them to GitHub (the data

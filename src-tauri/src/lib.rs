@@ -227,6 +227,7 @@ fn history_log(app: tauri::AppHandle) -> Result<history::PlayLog, String> {
     let staging = config::staging_dir(&data_dir)?;
     let mut library = history::Library {
         ids: Default::default(),
+        isrcs: Default::default(),
         names: Default::default(),
     };
     for track in spotify::read_all_local(data_dir.clone(), staging)?
@@ -236,6 +237,9 @@ fn history_log(app: tauri::AppHandle) -> Result<history::PlayLog, String> {
         library
             .ids
             .insert(track_id::bare_track_id(&track.id).to_string());
+        if let Some(code) = track.isrc.as_deref().and_then(history::isrc_key) {
+            library.isrcs.insert(code);
+        }
         library
             .names
             .insert(history::name_key(&track.title, &track.artists));

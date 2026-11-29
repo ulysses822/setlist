@@ -102,6 +102,10 @@ pub fn read_plays(data_dir: &Path) -> Result<HistoryReport, String> {
 struct LogLine {
     track_id: String,
     played_at: String,
+    /// Absent on every line written before the poller recorded it, and on anything Spotify
+    /// has no code for, so this stays a `default` rather than a required field.
+    #[serde(default)]
+    isrc: Option<String>,
     #[serde(default)]
     title: String,
     #[serde(default)]
@@ -138,16 +142,37 @@ pub struct PlayLog {
 /// which is the relinked one. Matching ids alone therefore reports a song as missing from a
 /// library that holds it, which is the opposite of what the badge is for.
 ///
-/// The name pair is what rescues the plays already in the log, since nothing can recover a
-/// `linked_from` that was never written down. It is a sound fallback precisely here: a
-/// relink substitutes an equivalent recording, so title and artists are the same on both
-/// sides. Its failure mode is also the safe one — two genuinely different recordings sharing
-/// a title and artist read as in-library, and a badge that stays quiet beats one that lies.
+/// The ISRC is the one that settles it, and the reason the id alone cannot. An id names a
+/// *release*; the same recording sits in the catalogue under several of them, and which one
+/// the poller is handed is not ours to choose. `linked_from` only helps where Spotify says
+/// it relinked, and the endpoint the poller reads is not among those the relinking docs
+/// cover. An ISRC names the recording, so it matches across releases whatever id arrives.
+///
+/// The name pair stays as a last resort for the lines written before the poller recorded an
+/// ISRC, since nothing can recover a code that was never written down. It is a sound
+/// fallback precisely here: a relink substitutes an equivalent recording, so title and
+/// artists are the same on both sides. Its failure mode is also the safe one — two
+/// genuinely different recordings sharing a title and artist read as in-library, and a
+/// badge that stays quiet beats one that lies.
 pub struct Library {
     /// Bare ids (see `track_id::bare_track_id`).
     pub ids: std::collections::HashSet<String>,
+    /// ISRCs, uppercased: the code is case-insensitive and Spotify is not consistent about
+    /// which case it returns, so both sides are folded before they meet.
+    pub isrcs: std::collections::HashSet<String>,
     /// (title, artists joined by ", "), both lowercased.
     pub names: std::collections::HashSet<(String, String)>,
+}
+
+/// The form `Library::isrcs` is keyed on. Blank and whitespace-only codes are dropped rather
+/// than stored, so a track with no code can never match another track with no code.
+pub fn isrc_key(isrc: &str) -> Option<String> {
+    let t = isrc.trim();
+    if t.is_empty() {
+        None
+    } else {
+        Some(t.to_uppercase())
+    }
 }
 
 /// Lowercased title and artist list, the form `Library::names` is keyed on.
@@ -196,10 +221,17 @@ pub fn read_log(data_dir: &Path, library: &Library) -> Result<PlayLog, String> {
         {
             tracked_since = Some(p.played_at.clone());
         }
+        // Three tests, strongest first. The id settles a play of the very release a
+        // playlist holds; the ISRC settles a play of any other release of that recording;
+        // the name pair is left only for the lines logged before the poller carried a code.
         // An empty title can't be matched on, and must not match every other empty one.
         let in_library = library
             .ids
             .contains(crate::track_id::bare_track_id(&p.track_id))
+            || p.isrc
+                .as_deref()
+                .and_then(isrc_key)
+                .is_some_and(|code| library.isrcs.contains(&code))
             || (!p.title.trim().is_empty()
                 && library.names.contains(&name_key(&p.title, &p.artists)));
         plays.push(Play {
@@ -286,6 +318,7 @@ mod tests {
     fn lib(ids: &[&str], names: &[(&str, &str)]) -> Library {
         Library {
             ids: ids.iter().map(|s| s.to_string()).collect(),
+            isrcs: Default::default(),
             names: names
                 .iter()
                 .map(|(t, a)| (t.to_string(), a.to_string()))
@@ -295,6 +328,14 @@ mod tests {
 
     fn ids(v: &[&str]) -> Library {
         lib(v, &[])
+    }
+
+    fn with_isrcs(codes: &[&str]) -> Library {
+        Library {
+            ids: Default::default(),
+            isrcs: codes.iter().filter_map(|c| isrc_key(c)).collect(),
+            names: Default::default(),
+        }
     }
 
     #[test]
@@ -404,5 +445,88 @@ mod tests {
         let log = read_log(&dir, &ids(&[])).unwrap();
         assert!(!log.has_file && log.total_plays == 0 && log.plays.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_play_of_another_release_of_a_recording_the_library_holds_counts_as_yours() {
+        // The whole point of carrying the code: the ids differ because they name different
+        // releases, and the titles differ because each release labels itself its own way.
+        let dir = unique_dir("logisrc");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:played","played_at":"2026-01-01T10:00:00Z","isrc":"GBAAA0000001","title":"Your Song","artists":["Ewan McGregor"]}"#,
+            ],
+        );
+        let log = read_log(&dir, &with_isrcs(&["GBAAA0000001"])).unwrap();
+        assert!(log.plays[0].in_library);
+    }
+
+    #[test]
+    fn an_isrc_matches_whatever_case_either_side_wrote_it_in() {
+        let dir = unique_dir("logisrccase");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:played","played_at":"2026-01-01T10:00:00Z","isrc":"gbaaa0000001","title":"X","artists":["A"]}"#,
+            ],
+        );
+        let log = read_log(&dir, &with_isrcs(&["GBAAA0000001"])).unwrap();
+        assert!(log.plays[0].in_library);
+    }
+
+    #[test]
+    fn a_play_with_no_isrc_never_matches_a_library_track_that_has_none_either() {
+        // Two missing codes are not a match. Storing the blank would make every unidentified
+        // play count as every other one.
+        let dir = unique_dir("logisrcblank");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:played","played_at":"2026-01-01T10:00:00Z","isrc":"   ","title":"X","artists":["A"]}"#,
+            ],
+        );
+        let log = read_log(&dir, &with_isrcs(&["  ", ""])).unwrap();
+        assert!(!log.plays[0].in_library);
+    }
+
+    #[test]
+    fn a_play_whose_isrc_is_not_in_the_library_is_still_outside_it() {
+        let dir = unique_dir("logisrcmiss");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:played","played_at":"2026-01-01T10:00:00Z","isrc":"GBAAA0000002","title":"X","artists":["A"]}"#,
+            ],
+        );
+        let log = read_log(&dir, &with_isrcs(&["GBAAA0000001"])).unwrap();
+        assert!(!log.plays[0].in_library);
+    }
+
+    #[test]
+    fn a_line_written_before_the_poller_carried_an_isrc_still_reads() {
+        // Every line already in the log is missing the field, so its absence has to be
+        // ordinary rather than an error, and the older tests have to keep passing.
+        let dir = unique_dir("logisrcabsent");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:aaa","played_at":"2026-01-01T10:00:00Z","title":"X","artists":["A"]}"#,
+            ],
+        );
+        let log = read_log(&dir, &ids(&["aaa"])).unwrap();
+        assert_eq!(log.total_plays, 1);
+        assert!(log.plays[0].in_library);
+    }
+
+    #[test]
+    fn isrc_key_folds_case_and_drops_a_code_that_is_not_one() {
+        assert_eq!(isrc_key("gbaaa0000001"), Some("GBAAA0000001".to_string()));
+        assert_eq!(
+            isrc_key("  GBAAA0000001  "),
+            Some("GBAAA0000001".to_string())
+        );
+        assert_eq!(isrc_key(""), None);
+        assert_eq!(isrc_key("   "), None);
     }
 }

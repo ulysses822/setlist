@@ -612,7 +612,12 @@ function App() {
           <span className="secret-help">
             Writes <code>.github/workflows/poll-plays.yml</code> and{" "}
             <code>scripts/poll-plays.mjs</code> into your data folder. Commit &amp; push them
-            to GitHub (the repo needs Actions enabled), then add the three secrets below.
+            to GitHub (the repo needs Actions enabled), then add the three secrets below.{" "}
+            <strong>
+              Run this again after a Setlist update that changes the logger — the copy that
+              runs is the one in your data repo, so improvements here don&apos;t reach it on
+              their own.
+            </strong>
             {loggerNoRemote && (
               <strong className="secret-warn">
                 {" "}
