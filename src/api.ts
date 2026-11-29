@@ -208,11 +208,38 @@ export interface Play {
   in_library: boolean;
 }
 
-export interface PlayLog {
+/** One local calendar day of the log. Days with nothing on them are present — a day off is
+ *  signal, and dropping it would silently compress the timeline. */
+export interface DayBucket {
+  iso: string; // local YYYY-MM-DD
+  dow: number; // 0 = Monday
+  hours: number[]; // 24 counts, by local hour
+  total: number;
+}
+
+/** What the tab needs before it shows anything. Carries the chart buckets rather than the
+ *  plays: a decade of listening is tens of thousands of rows, and the charts only ever
+ *  wanted counts. */
+export interface HistorySummary {
   has_file: boolean; // false when history/plays.jsonl doesn't exist yet
   tracked_since: string | null;
   total_plays: number;
-  plays: Play[]; // newest first
+  outside_count: number;
+  days: DayBucket[];
+}
+
+export interface HistoryPage {
+  /** Every row that matched, not just the ones returned. */
+  total_matches: number;
+  rows: Play[]; // newest first
+}
+
+export interface TopTrack {
+  id: string; // a raw uri, playable
+  title: string;
+  artists: string[];
+  count: number;
+  in_library: boolean;
 }
 
 // Aggregated plays for one track (id is the raw uri; re-key with bareId to join playlists).
@@ -292,7 +319,11 @@ export const api = {
   gitPush: () => invoke<PushOutcome>("git_push"),
   gitPull: () => invoke<PullOutcome>("git_pull"),
   // The whole play log, newest first, for the History tab.
-  historyLog: () => invoke<PlayLog>("history_log"),
+  historySummary: () => invoke<HistorySummary>("history_summary"),
+  historyPage: (filter: string, outsideOnly: boolean, offset: number, limit: number) =>
+    invoke<HistoryPage>("history_page", { filter, outsideOnly, offset, limit }),
+  historyTop: (from: string, to: string, limit: number) =>
+    invoke<TopTrack[]>("history_top", { from, to, limit }),
   // Per-track listening stats from the data repo's plays.jsonl (stale-track view).
   historyStats: () => invoke<HistoryReport>("history_stats"),
   // Open an allowlisted external page (GitHub / Spotify dashboard) in the browser.

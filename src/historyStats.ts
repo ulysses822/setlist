@@ -1,31 +1,22 @@
-// Shapes the play log into the two charts the History tab draws: a timeline whose grain
+// Shapes the History tab's day buckets into the two charts it draws: a timeline whose grain
 // follows what is selected, and a weekday-by-hour profile of that same selection.
 //
-// Everything here buckets by *local* time. `played_at` is UTC, which is the right thing to
-// store and the wrong thing to chart — "what time do I listen" is a question about the clock
-// on the wall, and a UTC hour column would smear every answer by the offset, then smear it
-// differently either side of a daylight-saving boundary. So the hour and the calendar day
-// both come from the local getters on `Date`, and the dense day list walks local midnights
-// rather than adding 86,400,000 ms at a time.
+// The bucketing itself is not here. `history.rs` reads the log, buckets it by local day and
+// hour, and sends the counts — a few numbers per day, whatever the volume — because the
+// alternative was shipping every play across the IPC bridge so this file could count them,
+// which is megabytes of JSON per tab open once a log is a few years old. Picking the top
+// tracks moved for the same reason: it needs every play, and only the backend has them.
+//
+// What stays is everything that works on the buckets once they arrive, which is all of the
+// chart logic and none of the parsing.
 //
 // The ladder is: all time (one bar per week) -> a month (one bar per day) -> a week (one bar
 // per day). There is deliberately no hour-grained timeline: the profile already carries the
 // hour dimension at every rung, and a bar per hour would be mostly ones and zeroes.
 
-import type { Play } from "./api";
-import { bareId } from "./metricsCalc";
+import type { DayBucket } from "./api";
 
-/** One local calendar day. Days with no plays are still present — a day off is signal, and
- *  dropping it would silently compress the timeline. */
-export interface DayBucket {
-  /** Local calendar day as YYYY-MM-DD, which sorts and range-compares as a string. */
-  iso: string;
-  /** 0 = Monday, matching the profile's row order. */
-  dow: number;
-  /** 24 counts by local hour. */
-  hours: number[];
-  total: number;
-}
+export type { DayBucket };
 
 export type Selection =
   | { level: "all" }
@@ -55,15 +46,6 @@ export interface Profile {
   max: number;
 }
 
-export interface TopTrack {
-  /** A raw uri as the log recorded it, so it can go straight to the player. */
-  id: string;
-  title: string;
-  artists: string[];
-  count: number;
-  inLibrary: boolean;
-}
-
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export function localDayIso(d: Date): string {
@@ -87,49 +69,6 @@ function addDays(iso: string, n: number): string {
   const d = fromDayIso(iso);
   d.setDate(d.getDate() + n);
   return localDayIso(d);
-}
-
-function blank(iso: string): DayBucket {
-  return { iso, dow: (fromDayIso(iso).getDay() + 6) % 7, hours: new Array<number>(24).fill(0), total: 0 };
-}
-
-/** Spotify did not exist in 2005 and a play cannot be tomorrow. The log is untrusted — it
- *  can be hand-edited or cloned from anywhere — and the dense day list below is sized from
- *  the first and last timestamp, so without this one stray year would allocate for ever. */
-function plausible(t: number, now: number): boolean {
-  return t >= Date.UTC(2006, 0, 1) && t <= now + 86_400_000;
-}
-
-/**
- * Every local day from the first play to the last, in order, with no gaps.
- *
- * Plays whose timestamp won't parse, or falls outside the plausible window, are left out
- * rather than thrown on: one bad line in a log of thousands should cost that line, not the
- * whole tab. The caller can spot it by comparing the bucket totals against `plays.length`.
- */
-export function buildDays(plays: Play[], now = Date.now()): DayBucket[] {
-  const byIso = new Map<string, DayBucket>();
-  let lo = "";
-  let hi = "";
-  for (const p of plays) {
-    const d = new Date(p.played_at);
-    const t = d.getTime();
-    if (Number.isNaN(t) || !plausible(t, now)) continue;
-    const iso = localDayIso(d);
-    let b = byIso.get(iso);
-    if (!b) {
-      b = blank(iso);
-      byIso.set(iso, b);
-    }
-    b.hours[d.getHours()]++;
-    b.total++;
-    if (lo === "" || iso < lo) lo = iso;
-    if (hi === "" || iso > hi) hi = iso;
-  }
-  if (lo === "") return [];
-  const out: DayBucket[] = [];
-  for (let iso = lo; iso <= hi; iso = addDays(iso, 1)) out.push(byIso.get(iso) ?? blank(iso));
-  return out;
 }
 
 export function selectedDays(days: DayBucket[], sel: Selection): DayBucket[] {
@@ -238,31 +177,3 @@ export function heatStep(v: number, max: number): number {
   return Math.min(5, Math.floor((v / max) * 5) + 1);
 }
 
-/**
- * The most played tracks within a set of days, keyed by bare id so a relinked uri and the
- * catalog one it points at count as the same song rather than splitting the total.
- */
-export function topTracks(plays: Play[], within: Set<string>, limit: number): TopTrack[] {
-  const byId = new Map<string, TopTrack>();
-  for (const p of plays) {
-    const d = new Date(p.played_at);
-    if (Number.isNaN(d.getTime()) || !within.has(localDayIso(d))) continue;
-    const key = bareId(p.track_id);
-    const seen = byId.get(key);
-    if (seen) {
-      seen.count++;
-      seen.inLibrary = seen.inLibrary || p.in_library;
-      continue;
-    }
-    byId.set(key, {
-      id: p.track_id,
-      title: p.title || p.track_id,
-      artists: p.artists,
-      count: 1,
-      inLibrary: p.in_library,
-    });
-  }
-  return [...byId.values()]
-    .sort((a, b) => b.count - a.count || a.title.localeCompare(b.title))
-    .slice(0, limit);
-}

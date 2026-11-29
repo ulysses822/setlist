@@ -220,9 +220,16 @@ fn history_stats(app: tauri::AppHandle) -> Result<history::HistoryReport, String
 /// Composes the two reads rather than letting `history` reach into `store`: the log is one
 /// file and the library is a directory walk, and keeping `read_log` a function of a set
 /// leaves it testable without either.
-#[tauri::command(async)]
-fn history_log(app: tauri::AppHandle) -> Result<history::PlayLog, String> {
-    let cfg = config::load(&app)?;
+/// The playlist set a play is judged against: ids, ISRCs and names from every active
+/// playlist, staged edits included.
+///
+/// Built per call rather than cached. It is cheap next to the log, and it has to be current:
+/// adding a song from the History tab stages it, and the badge on that row is expected to
+/// clear on the next read rather than at some later refresh.
+fn history_library(
+    app: &tauri::AppHandle,
+) -> Result<(std::path::PathBuf, history::Library), String> {
+    let cfg = config::load(app)?;
     let data_dir = config::resolve_data_dir(&cfg)?;
     let staging = config::staging_dir(&data_dir)?;
     let mut library = history::Library {
@@ -244,7 +251,39 @@ fn history_log(app: tauri::AppHandle) -> Result<history::PlayLog, String> {
             .names
             .insert(history::name_key(&track.title, &track.artists));
     }
-    history::read_log(&data_dir, &library)
+    Ok((data_dir, library))
+}
+
+/// Headline counts, and the per-day, per-hour buckets both History charts are drawn from.
+#[tauri::command(async)]
+fn history_summary(app: tauri::AppHandle) -> Result<history::HistorySummary, String> {
+    let (data_dir, library) = history_library(&app)?;
+    history::summary(&data_dir, &library)
+}
+
+/// One window of the log, newest first, filtered and counted in the backend.
+#[tauri::command(async)]
+fn history_page(
+    app: tauri::AppHandle,
+    filter: String,
+    outside_only: bool,
+    offset: usize,
+    limit: usize,
+) -> Result<history::HistoryPage, String> {
+    let (data_dir, library) = history_library(&app)?;
+    history::page(&data_dir, &library, &filter, outside_only, offset, limit)
+}
+
+/// The most played songs between two local days, inclusive.
+#[tauri::command(async)]
+fn history_top(
+    app: tauri::AppHandle,
+    from: String,
+    to: String,
+    limit: usize,
+) -> Result<Vec<history::TopTrack>, String> {
+    let (data_dir, library) = history_library(&app)?;
+    history::top_tracks(&data_dir, &library, &from, &to, limit)
 }
 
 /// Open an external page in the default browser. Restricted to the hosts the Setup screen
@@ -710,7 +749,9 @@ pub fn run() {
             git_push,
             git_pull,
             history_stats,
-            history_log,
+            history_summary,
+            history_page,
+            history_top,
             open_external,
             rate_limit_status,
             spotify_login,

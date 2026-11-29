@@ -6,69 +6,88 @@
 // playlist, songs you heard from someone else's playlist or a radio session, and songs that
 // were never yours. Hanging it off Library would promise a join that doesn't exist.
 //
-// Everything shown comes from history/plays.jsonl, which is self-describing — each line
-// carries the title and artists as they were at the time. That is why a play can still be
-// read back after the track has left the library, and why this view never needs the
-// playlist files for anything except the "in library" mark.
+// Nothing here holds the whole log. `history_summary` sends the counts and the per-day
+// buckets the charts are drawn from, and `history_page` sends one window of rows, filtered
+// and counted in the backend. The log only grows, so the alternative — ship every play to
+// the webview and let it filter — is a tab that gets slower every year it runs.
 
-import RowPlayButton from "./RowPlayButton";
-import { useMemo, useState } from "react";
-import { api, type PlayLog } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import AddToPlaylist from "./AddToPlaylist";
+import { api, type HistoryPage, type HistorySummary } from "./api";
 import HistoryCharts from "./HistoryCharts";
 import type { Selection } from "./historyStats";
-import { isLocalTrack } from "./metricsCalc";
+import { bareId, isLocalTrack } from "./metricsCalc";
 import { useNowPlaying } from "./player";
+import RowPlayButton from "./RowPlayButton";
 
-/** Rendered rows are capped: the log only grows, and a few years of plays would be tens of
- *  thousands of nodes. The count above the list always reports the true number of matches,
- *  so the cap narrows what you scroll, never what you searched. */
-const MAX_ROWS = 500;
+/** One window of the log. Big enough that scrolling it is the normal way to read a few
+ *  months, small enough that the rendered rows stay bounded however long the log gets. */
+const PAGE = 500;
+
+/** Long enough that typing a word is one query rather than five, short enough that the
+ *  count under the box still feels like it is tracking the keys. */
+const FILTER_DEBOUNCE_MS = 200;
 
 type Scope = "all" | "outside";
 type View = "log" | "charts";
 
 /** Survives the tab switch. Changing tabs unmounts this view entirely — App renders a
- *  different tree per tab — so component state goes with it and the log would have to be
+ *  different tree per tab — so component state goes with it and everything would have to be
  *  read again every time you came back. Module scope rather than a provider because nothing
  *  outside this view wants any of it, and rather than loading on mount because the read
  *  walks the whole log and every playlist. `prefs.ts` keeps its cache the same way. */
 const remembered: {
-  log: PlayLog | null;
+  summary: HistorySummary | null;
   filter: string;
   scope: Scope;
   view: View;
-  /** Where the charts were drilled to. Kept here with the rest so coming back to the tab
-   *  lands on the week you were reading, not at the top of the ladder. */
+  /** Where the charts were drilled to, so coming back lands on the week you were reading. */
   sel: Selection;
+  offset: number;
 } = {
-  log: null,
+  summary: null,
   filter: "",
   scope: "all",
   view: "log",
   sel: { level: "all" },
+  offset: 0,
 };
 
 export default function HistoryView() {
-  const [log, setLogState] = useState<PlayLog | null>(remembered.log);
+  const [summary, setSummaryState] = useState<HistorySummary | null>(remembered.summary);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilterState] = useState(remembered.filter);
   const [scope, setScopeState] = useState<Scope>(remembered.scope);
   const [view, setViewState] = useState<View>(remembered.view);
   const [sel, setSelState] = useState<Selection>(remembered.sel);
+  const [offset, setOffsetState] = useState(remembered.offset);
+  const [page, setPage] = useState<HistoryPage | null>(null);
+  /** Bare ids staged into a playlist during this visit. The backend will agree on the next
+   *  read — `read_all_local` prefers `staged/` over the mirror, so the join already counts a
+   *  staged add as in-library — but the row should stop saying otherwise now rather than
+   *  after a reload. Dropped on reload, which is also how it self-corrects if the staged
+   *  edit is later discarded. */
+  const [staged, setStaged] = useState<Set<string>>(new Set());
+  const [note, setNote] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   // Written through on every change, so what comes back is what you left.
-  const setLog = (v: PlayLog | null) => {
-    remembered.log = v;
-    setLogState(v);
-  };
-  const setFilter = (v: string) => {
-    remembered.filter = v;
-    setFilterState(v);
+  const setSummary = (v: HistorySummary | null) => {
+    remembered.summary = v;
+    setSummaryState(v);
   };
   const setScope = (v: Scope) => {
     remembered.scope = v;
+    remembered.offset = 0;
     setScopeState(v);
+    setOffsetState(0);
+  };
+  const setFilter = (v: string) => {
+    // A narrower search has nothing to do with where you had scrolled to in the old one.
+    remembered.filter = v;
+    remembered.offset = 0;
+    setFilterState(v);
+    setOffsetState(0);
   };
   const setView = (v: View) => {
     remembered.view = v;
@@ -78,38 +97,61 @@ export default function HistoryView() {
     remembered.sel = v;
     setSelState(v);
   };
+  const setOffset = (v: number) => {
+    remembered.offset = v;
+    setOffsetState(v);
+  };
 
   const player = useNowPlaying();
 
-  async function load() {
+  const load = useCallback(async () => {
     setBusy(true);
     setError(null);
     try {
-      setLog(await api.historyLog());
+      setSummary(await api.historySummary());
+      setStaged(new Set());
+      setNote(null);
     } catch (e) {
-      setLog(null);
+      setSummary(null);
       setError(String(e));
     } finally {
       setBusy(false);
     }
-  }
+  }, []);
 
   // Not loaded on mount: the log is the largest read in the app and most sessions never
   // open this tab. One button beats paying for it on every launch.
-  const matches = useMemo(() => {
-    if (!log) return [];
-    const q = filter.trim().toLowerCase();
-    return log.plays.filter((p) => {
-      if (scope === "outside" && p.in_library) return false;
-      if (!q) return true;
-      return `${p.title} ${p.artists.join(" ")}`.toLowerCase().includes(q);
-    });
-  }, [log, filter, scope]);
+  const loaded = summary !== null && summary.has_file;
+  const showLog = loaded && view === "log";
 
-  const outsideCount = useMemo(
-    () => (log ? log.plays.filter((p) => !p.in_library).length : 0),
-    [log]
-  );
+  // One query per settled keystroke. The ref holds the timer so a second key cancels the
+  // first query rather than racing it.
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!showLog) return;
+    let dropped = false;
+    const run = () => {
+      api
+        .historyPage(filter, scope === "outside", offset, PAGE)
+        .then((p) => {
+          if (!dropped) setPage(p);
+        })
+        .catch((e) => {
+          if (!dropped) setError(String(e));
+        });
+    };
+    // Paging and scope changes are deliberate clicks; only typing needs the wait.
+    timer.current = window.setTimeout(run, filter === "" ? 0 : FILTER_DEBOUNCE_MS);
+    return () => {
+      dropped = true;
+      window.clearTimeout(timer.current);
+    };
+  }, [showLog, filter, scope, offset]);
+
+  const rows = page?.rows ?? [];
+  const matches = page?.total_matches ?? 0;
+  const from = matches === 0 ? 0 : offset + 1;
+  const to = Math.min(offset + rows.length, matches);
 
   return (
     <main className="app history-app">
@@ -121,7 +163,7 @@ export default function HistoryView() {
         </p>
       </header>
 
-      {!log && (
+      {!summary && (
         <section className="card">
           <p className="hint">
             Read <code>history/plays.jsonl</code> from your data folder. The logger that
@@ -134,7 +176,7 @@ export default function HistoryView() {
         </section>
       )}
 
-      {log && !log.has_file && (
+      {summary && !summary.has_file && (
         <section className="card">
           <p className="hint">
             No log yet. The listening-history logger runs in GitHub Actions and appends to{" "}
@@ -144,14 +186,14 @@ export default function HistoryView() {
         </section>
       )}
 
-      {log && log.has_file && (
+      {loaded && (
         <section className="card">
           <p className="hint history-summary">
-            {log.total_plays.toLocaleString()} plays
-            {log.tracked_since &&
-              ` since ${new Date(log.tracked_since).toLocaleDateString()}`}
-            {outsideCount > 0 &&
-              ` · ${outsideCount.toLocaleString()} of them not in any playlist`}
+            {summary.total_plays.toLocaleString()} plays
+            {summary.tracked_since &&
+              ` since ${new Date(summary.tracked_since).toLocaleDateString()}`}
+            {summary.outside_count > 0 &&
+              ` · ${summary.outside_count.toLocaleString()} of them not in any playlist`}
             <button className="link" onClick={load} disabled={busy}>
               {busy ? "Reading…" : "Reload"}
             </button>
@@ -172,7 +214,9 @@ export default function HistoryView() {
             </button>
           </div>
 
-          {view === "charts" && <HistoryCharts log={log} sel={sel} onSelect={setSel} />}
+          {view === "charts" && (
+            <HistoryCharts days={summary.days} sel={sel} onSelect={setSel} />
+          )}
 
           {view === "log" && (
             <>
@@ -201,16 +245,46 @@ export default function HistoryView() {
                 </div>
               </div>
 
-              <p className="hint">
-                {matches.length.toLocaleString()}
-                {matches.length === 1 ? " play" : " plays"}
-                {matches.length > MAX_ROWS && ` · showing the most recent ${MAX_ROWS}`}
+              {/* The count is of every match, not of this window — the filter searches the
+                  whole log, so a song from two years ago is found even though only the
+                  newest few hundred are ever drawn. */}
+              <p className="hint page-line">
+                {matches.toLocaleString()}
+                {matches === 1 ? " play" : " plays"}
+                {matches > rows.length && ` · showing ${from.toLocaleString()}–${to.toLocaleString()}`}
+                {matches > PAGE && (
+                  <span className="pager">
+                    <button
+                      className="link"
+                      onClick={() => setOffset(Math.max(0, offset - PAGE))}
+                      disabled={offset === 0}
+                    >
+                      ← Newer
+                    </button>
+                    <button
+                      className="link"
+                      onClick={() => setOffset(offset + PAGE)}
+                      disabled={to >= matches}
+                    >
+                      Older →
+                    </button>
+                  </span>
+                )}
               </p>
 
+              {note && (
+                <p className={`status ${note.kind}`}>
+                  {note.text}
+                  <button className="link" onClick={() => setNote(null)}>
+                    Dismiss
+                  </button>
+                </p>
+              )}
+
               <ol className="play-log">
-                {matches.slice(0, MAX_ROWS).map((p) => (
-                  // played_at is unique per track from Spotify's own history, so the pair is a
-                  // stable key even though the same song appears many times.
+                {rows.map((p) => (
+                  // played_at is unique per track from Spotify's own history, so the pair is
+                  // a stable key even though the same song appears many times.
                   <li
                     key={`${p.track_id}|${p.played_at}`}
                     className={`play-row ${player?.isPlaying(p.track_id) ? "playing" : ""}`}
@@ -231,16 +305,34 @@ export default function HistoryView() {
                     />
                     <span className="play-title">{p.title || p.track_id}</span>
                     <span className="play-artist">{p.artists.join(", ")}</span>
-                    {!p.in_library && (
+                    {/* The slot is always drawn, empty or not, so the add button to its
+                        right keeps its column when a row loses the mark. */}
+                    {!p.in_library && !staged.has(bareId(p.track_id)) ? (
                       <span className="play-outside" title="Not in any of your playlists">
                         not in a playlist
                       </span>
+                    ) : (
+                      <span />
                     )}
+                    <AddToPlaylist
+                      trackId={p.track_id}
+                      disabled={isLocalTrack(p.track_id)}
+                      onDone={(name, added) => {
+                        setStaged((s) => new Set(s).add(bareId(p.track_id)));
+                        setNote({
+                          kind: "ok",
+                          text: added
+                            ? `Added ${p.title || "that song"} to ${name}. Review and send it from Library.`
+                            : `${name} already has ${p.title || "that song"}.`,
+                        });
+                      }}
+                      onError={(text) => setNote({ kind: "err", text })}
+                    />
                   </li>
                 ))}
               </ol>
 
-              {matches.length === 0 && (
+              {matches === 0 && (
                 <p className="hint pad">
                   {scope === "outside"
                     ? "Every play is a song you still have in a playlist."
