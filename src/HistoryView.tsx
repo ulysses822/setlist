@@ -13,7 +13,7 @@
 
 import { useMemo, useState } from "react";
 import { api, type PlayLog } from "./api";
-import HistoryStats from "./HistoryStats";
+import HistoryCharts from "./HistoryCharts";
 import type { Selection } from "./historyStats";
 import { isLocalTrack } from "./metricsCalc";
 import { useNowPlaying } from "./player";
@@ -171,7 +171,7 @@ export default function HistoryView() {
             </button>
           </div>
 
-          {view === "charts" && <HistoryStats log={log} sel={sel} onSelect={setSel} />}
+          {view === "charts" && <HistoryCharts log={log} sel={sel} onSelect={setSel} />}
 
           {view === "log" && (
             <>
