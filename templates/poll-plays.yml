@@ -4,7 +4,20 @@ name: Poll recently played
 # needing to be open. Runs every 30 min; also runnable on demand.
 on:
   schedule:
-    - cron: "*/30 * * * *" # every 30 minutes (GitHub cron is best-effort; the 50-track buffer covers drift)
+    # :07 and :37 rather than */30, which would be :00 and :30. GitHub's own docs say the
+    # schedule event is delayed under load, that "high load times include the start of every
+    # hour", and that "if the load is sufficiently high enough, some queued jobs may be
+    # dropped" — dropped, not queued and caught up later. `*/30` lands every poll on the top
+    # of the hour and the half hour, the two minutes every other cron in the world also
+    # picks. Measured on one real data repo before this change: 1,713 runs in 170 days
+    # against the 8,160 a half-hourly schedule asks for, so about four in five never fired,
+    # leaving gaps of five to nine hours.
+    #
+    # That matters because recently-played returns the last 50 tracks and nothing older, so
+    # a gap wide enough to hide more than 50 plays loses them for good. Half-hourly is not
+    # about listening volume — the busiest clock hour in that same log held 26 plays, and
+    # the 99th percentile was 18. It is headroom against runs that never happen.
+    - cron: "7,37 * * * *"
   workflow_dispatch: {}
 
 # Prevent overlapping runs from racing on the same file.
