@@ -1,3 +1,4 @@
+import RowPlayButton from "./RowPlayButton";
 import { type Features, type TrackEntry } from "./api";
 import { fmtDuration } from "./format";
 import {
@@ -284,8 +285,9 @@ export default function TrackRow({
       {removed ? (
         <span />
       ) : (
-        <button
+        <RowPlayButton
           className="t-play"
+          trackId={track.id}
           title={
             local
               ? "Local file — playable only in the Spotify desktop app"
@@ -294,10 +296,8 @@ export default function TrackRow({
               : "Play in Setlist"
           }
           disabled={local}
-          onClick={() => onPlay(track)}
-        >
-          ▶
-        </button>
+          onPlay={() => onPlay(track)}
+        />
       )}
       {editable ? (
         <button className="t-remove" title="Remove" onClick={() => onRemove(index)}>

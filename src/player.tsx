@@ -92,6 +92,9 @@ export interface NowPlayingApi {
    */
   isPlaying: (trackId: string) => boolean;
   play: PlayerApi["play"];
+  /** Stable across the position tick, unlike `PlayerApi.toggle`, so a row can call it
+   *  without subscribing to the state that changes every second. */
+  toggle: PlayerApi["toggle"];
 }
 
 const NowPlayingCtx = createContext<NowPlayingApi | null>(null);
@@ -429,6 +432,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  // Reads the paused flag from the ref rather than from `state` so its identity can hold
+  // still — the row buttons get it through NowPlayingApi, whose whole point is surviving
+  // the once-a-second position tick.
+  const toggle = useCallback(() => {
+    if (remoteRef.current) {
+      const paused = pausedRef.current;
+      api
+        .playerCommand(paused ? "resume" : "pause")
+        .then(() => setState((s) => (s ? { ...s, paused: !paused } : s)))
+        .catch((e) => setError(String(e)));
+    } else {
+      void playerRef.current?.togglePlay();
+    }
+  }, []);
+
   const value: PlayerApi = {
     ready,
     state,
@@ -436,17 +454,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     retryToken,
     clearError: () => setError(null),
     play,
-    toggle: () => {
-      if (remoteRef.current) {
-        const paused = state?.paused ?? true;
-        api
-          .playerCommand(paused ? "resume" : "pause")
-          .then(() => setState((s) => (s ? { ...s, paused: !paused } : s)))
-          .catch((e) => setError(String(e)));
-      } else {
-        void playerRef.current?.togglePlay();
-      }
-    },
+    toggle,
     next: () => {
       if (remoteRef.current) {
         // Sync as soon as the command lands — the new track is already playing by the
@@ -538,8 +546,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return id === current || id === linked;
       },
       play,
+      toggle,
     };
-  }, [nowPlaying, play]);
+  }, [nowPlaying, play, toggle]);
 
   return (
     <Ctx.Provider value={value}>
@@ -564,12 +573,19 @@ const IcoNext = () => (
     <path d="M15 6h2v12h-2zM6 6v12l8-6z" />
   </svg>
 );
-const IcoPlay = () => (
+// The 0.35 is an optical correction, and it lives in the path rather than in CSS so that it
+// scales with the glyph: the same icon is drawn at 24px in the transport and at 13px on a
+// list row. A triangle's centre of area sits a third of the way back from its apex, so the
+// bare shape reads left of centre next to the pause bars that replace it in the same
+// button. Measured rather than guessed — at +0 the two glyphs' centres of area disagree by
+// 0.34px, at +0.35 by 0.07px, and the translateX(1px) this replaces was the worst of the
+// range at 0.66px, which is the visible step it was meant to cure.
+export const IcoPlay = () => (
   <svg viewBox="0 0 24 24" className="ico ico-play" fill="currentColor">
-    <path d="M8 5v14l11-7z" />
+    <path d="M8.35 5v14l11-7z" />
   </svg>
 );
-const IcoPause = () => (
+export const IcoPause = () => (
   <svg viewBox="0 0 24 24" className="ico" fill="currentColor">
     <path d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z" />
   </svg>

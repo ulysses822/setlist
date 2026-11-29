@@ -3,6 +3,7 @@
 // edit). Owns its filter/sort state; the library walk is memoized so it doesn't rerun on
 // unrelated re-renders.
 
+import RowPlayButton from "./RowPlayButton";
 import { useMemo, useState } from "react";
 import type { NamedPlaylist, TrackEntry } from "./api";
 import { fmtDuration } from "./format";
@@ -122,8 +123,8 @@ export default function AllSongsView({
                   isPlaying ? "playing" : ""
                 }`}
               >
-                <button
-                  className="lib-play"
+                <RowPlayButton
+                  trackId={track.id}
                   title={
                     local
                       ? "Local file — playable only in the Spotify desktop app"
@@ -132,10 +133,8 @@ export default function AllSongsView({
                       : "Play"
                   }
                   disabled={local || unavailable}
-                  onClick={() => player?.play(null, null, [track.id])}
-                >
-                  ▶
-                </button>
+                  onPlay={() => player?.play(null, null, [track.id])}
+                />
                 <span className="lib-title">
                   <span className="t-title-text">{track.title}</span>
                   {local && <span className="local-tag">local</span>}
