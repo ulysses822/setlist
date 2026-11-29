@@ -9,6 +9,12 @@
 //
 // Nothing here reads the data folder. Everything is derived from the log the tab already
 // loaded, so drilling costs a re-render and no IPC.
+//
+// Named Charts rather than Stats because the shaping lives in `historyStats.ts`, and two
+// modules in one directory whose names differ only by a capital are a Windows-only build
+// break: NTFS is case-insensitive, so TypeScript resolving `./HistoryStats` probes
+// `HistoryStats.ts` first and lands on `historyStats.ts` instead of this file. Linux CI
+// cannot see it — `fileNames.test.ts` is the guard that can.
 
 import { useMemo } from "react";
 import type { PlayLog } from "./api";
@@ -42,7 +48,7 @@ function title(sel: Selection): string {
   return weekLabel(sel.key);
 }
 
-export default function HistoryStats({ log, sel, onSelect }: Props) {
+export default function HistoryCharts({ log, sel, onSelect }: Props) {
   const player = useNowPlaying();
 
   const days = useMemo(() => buildDays(log.plays), [log]);

@@ -96,13 +96,21 @@ Toolchain floors are enforced, not advisory: Node `^22.13 || ^24 || >=26` via `e
 `engine-strict` in `.npmrc` (20, 23 and 25 are each rejected by something), and Rust 1.88 via
 `rust-version`.
 
-## Two traps that cost real time
+## Three traps that cost real time
 
 **A unit test that constructs `AppState` kills the whole test binary.** `AppState::new()` builds
 a `reqwest::Client`, and referencing that path from a test makes the binary fail to start with
 `STATUS_ENTRYPOINT_NOT_FOUND` (`0xc0000139`) before any test runs — a DLL load failure, not a
 logic failure. Every Rust test in this repo is a pure free function for this reason. Extract the
 logic and test that.
+
+**Two source files whose names differ only by case break the build on Windows only.** NTFS
+is case-insensitive, so TypeScript resolving `./Foo` probes `Foo.ts` before `Foo.tsx` and the
+probe matches a `foo.ts` beside it: the import lands on the wrong module and the right file is
+never pulled into the program. `ci.yml`'s `frontend` job runs on ubuntu and cannot see this —
+0.2.6's *release* caught it, on `windows-latest`, after the bump had already merged. A green
+`lint:web` here says nothing about Windows. `src/fileNames.test.ts` is the guard that does run
+here; keep names distinct rather than relying on noticing.
 
 **`lint:web` runs `--max-warnings 9`.** There are nine `react-hooks/exhaustive-deps` warnings and
 they are deliberate (each is a behavioural question about a stale memo — see the reasoning in
@@ -162,7 +170,8 @@ can stay synchronous during render.
 Three top-level tabs: Setup and Library, plus `HistoryView` for the listening log. History
 is a tab rather than part of Library because the two hold different sets — the log keeps
 plays of songs you removed, heard elsewhere, or never had. It switches between the log list
-and `HistoryStats`, whose shaping lives in `historyStats.ts`: that module buckets by *local*
+and `HistoryCharts`, whose shaping lives in `historyStats.ts` (the names differ by more
+than a capital on purpose — see the Windows casing trap above): that module buckets by *local*
 time deliberately (a UTC hour column answers "when do I listen" wrongly, and differently
 either side of a DST boundary), and every day-grained chart shares one scale across the
 whole log rather than renormalising per selection.
