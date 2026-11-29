@@ -63,6 +63,7 @@ jobs:
       - name: Syntax-check the standalone scripts
         run: |
           node --check scripts/get-refresh-token.mjs
+          node --check scripts/bump-version.mjs
           node --check templates/poll-plays.mjs
 
   rust:

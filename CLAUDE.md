@@ -71,6 +71,11 @@ deleting a release have each come back 403 or have no tool behind them; dispatch
 `release.yml` is the only route in, and it cuts its own tag. Don't retry the 403 — hand the
 steps to the user.
 
+A release bumps itself: dispatch `release.yml` with a `version` and it runs
+`scripts/bump-version.mjs`, commits, and pushes that commit once the build has passed.
+There is no separate bump pull request, and bumping by hand before dispatching means the
+dispatch has to leave `version` empty or it will refuse as already-at-that-version.
+
 ## Commands
 
 ```bash
