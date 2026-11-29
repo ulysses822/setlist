@@ -7,8 +7,9 @@
 // days of the week — so it stays the same shape at every zoom and only changes what it is
 // averaging over. The breadcrumb is the only visible state; there is no mode to switch.
 //
-// Nothing here reads the data folder. Everything is derived from the log the tab already
-// loaded, so drilling costs a re-render and no IPC.
+// The timeline and the profile are derived from the day buckets the tab already holds, so
+// drilling between them costs a re-render and no IPC. The top-tracks list is the exception:
+// it needs the plays themselves, which only the backend has, so it is fetched per selection.
 //
 // Named Charts rather than Stats because the shaping lives in `historyStats.ts`, and two
 // modules in one directory whose names differ only by a capital are a Windows-only build
@@ -17,17 +18,16 @@
 // cannot see it — `fileNames.test.ts` is the guard that can.
 
 import RowPlayButton from "./RowPlayButton";
-import { useMemo } from "react";
-import type { PlayLog } from "./api";
+import { useEffect, useMemo, useState } from "react";
+import { api, type TopTrack } from "./api";
 import {
-  buildDays,
+  type DayBucket,
   heatStep,
   monthLabel,
   profile,
   type Selection,
   selectedDays,
   timeline,
-  topTracks,
   weekdayName,
   weekLabel,
 } from "./historyStats";
@@ -37,7 +37,8 @@ import { useNowPlaying } from "./player";
 const TOP_N = 8;
 
 interface Props {
-  log: PlayLog;
+  /** Every local day the log covers, newest last, as `history_summary` sent them. */
+  days: DayBucket[];
   sel: Selection;
   onSelect: (sel: Selection) => void;
 }
@@ -49,20 +50,39 @@ function title(sel: Selection): string {
   return weekLabel(sel.key);
 }
 
-export default function HistoryCharts({ log, sel, onSelect }: Props) {
+export default function HistoryCharts({ days, sel, onSelect }: Props) {
   const player = useNowPlaying();
 
-  const days = useMemo(() => buildDays(log.plays), [log]);
   const picked = useMemo(() => selectedDays(days, sel), [days, sel]);
   const tl = useMemo(() => timeline(days, sel), [days, sel]);
   // Averaged at every rung but the week, where the selection already holds one of each
   // weekday and the mean would just be the count under a misleading label.
   const averaged = sel.level !== "week";
   const prof = useMemo(() => profile(picked, averaged), [picked, averaged]);
-  const top = useMemo(
-    () => topTracks(log.plays, new Set(picked.map((d) => d.iso)), TOP_N),
-    [log, picked]
-  );
+  // The range rather than the day list: the backend only needs the ends, and keying the
+  // effect on two strings stops it re-running when the same selection is recomputed.
+  const from = picked.length > 0 ? picked[0].iso : "";
+  const to = picked.length > 0 ? picked[picked.length - 1].iso : "";
+  const [top, setTop] = useState<TopTrack[]>([]);
+  useEffect(() => {
+    if (from === "") {
+      setTop([]);
+      return;
+    }
+    let dropped = false;
+    api
+      .historyTop(from, to, TOP_N)
+      .then((t) => {
+        if (!dropped) setTop(t);
+      })
+      // A failed rollup costs the list, not the charts above it, which are already drawn.
+      .catch(() => {
+        if (!dropped) setTop([]);
+      });
+    return () => {
+      dropped = true;
+    };
+  }, [from, to]);
 
   const plays = picked.reduce((a, d) => a + d.total, 0);
   const topMax = top.length > 0 ? top[0].count : 1;
@@ -220,7 +240,7 @@ export default function HistoryCharts({ log, sel, onSelect }: Props) {
                       <i style={{ width: `${(t.count / topMax) * 100}%` }} />
                     </span>
                     <span className="top-n">{t.count}</span>
-                    {!t.inLibrary && (
+                    {!t.in_library && (
                       <span className="play-outside" title="Not in any of your playlists">
                         not in a playlist
                       </span>

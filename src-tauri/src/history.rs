@@ -124,16 +124,6 @@ pub struct Play {
     pub in_library: bool,
 }
 
-#[derive(Serialize)]
-pub struct PlayLog {
-    /// False when history/plays.jsonl doesn't exist yet (logger not set up / no plays).
-    pub has_file: bool,
-    pub tracked_since: Option<String>,
-    pub total_plays: usize,
-    /// Newest first, which is the order the view wants and the opposite of the file's.
-    pub plays: Vec<Play>,
-}
-
 /// What the library holds, in both the forms a play can be recognised by.
 ///
 /// Two, because the ids don't line up. Spotify relinks a track to a market-playable
@@ -183,77 +173,352 @@ pub fn name_key(title: &str, artists: &[String]) -> (String, String) {
     )
 }
 
-/// Read the whole log as a list of plays, newest first.
+/// One play as the log recorded it, with the two things every caller re-derives worked out
+/// once: which local day and hour it happened in.
 ///
-/// `library` is passed in rather than read here so this stays a pure function of a directory
-/// and a set — the composition lives in the command, and the test can hand it one it made.
-pub fn read_log(data_dir: &Path, library: &Library) -> Result<PlayLog, String> {
+/// Local, not UTC. "When do I listen" is a question about the clock on the wall, and a UTC
+/// column would shift every answer by the offset, then shift it differently either side of
+/// a daylight-saving boundary. Derived at parse time and cached with the rest, which also
+/// means a machine that changes time zone wants a restart before the charts agree with it —
+/// a trade worth making for not re-deriving 75,000 timestamps on every keystroke.
+pub struct RawPlay {
+    pub track_id: String,
+    pub played_at: String,
+    pub isrc: Option<String>,
+    pub title: String,
+    pub artists: Vec<String>,
+    /// Local calendar day, YYYY-MM-DD, which sorts and range-compares as a string.
+    pub local_day: String,
+    /// 0 = Monday, matching the profile chart's row order.
+    pub local_dow: u8,
+    pub local_hour: u8,
+}
+
+/// One local calendar day. Days with nothing on them are kept: a day off is signal, and
+/// dropping it would silently compress the timeline.
+#[derive(Serialize)]
+pub struct DayBucket {
+    pub iso: String,
+    pub dow: u8,
+    pub hours: Vec<u32>,
+    pub total: u32,
+}
+
+#[derive(Serialize)]
+pub struct HistorySummary {
+    pub has_file: bool,
+    pub tracked_since: Option<String>,
+    pub total_plays: usize,
+    /// How many of them no active playlist holds — the figure the tab leads with.
+    pub outside_count: usize,
+    pub days: Vec<DayBucket>,
+}
+
+#[derive(Serialize)]
+pub struct HistoryPage {
+    /// Every row that matched, not just the ones returned, so the UI can say what it is
+    /// showing a slice of.
+    pub total_matches: usize,
+    pub rows: Vec<Play>,
+}
+
+#[derive(Serialize)]
+pub struct TopTrack {
+    /// A raw uri as the log recorded it, so it can go straight to the player.
+    pub id: String,
+    pub title: String,
+    pub artists: Vec<String>,
+    pub count: u32,
+    pub in_library: bool,
+}
+
+/// Spotify did not exist in 2005 and a play cannot be tomorrow. The log is untrusted — it
+/// can be hand-edited or cloned from anywhere — and the dense day list is sized from the
+/// first and last timestamp, so without this one stray year would allocate for ever.
+fn plausible(t: &chrono::DateTime<chrono::FixedOffset>) -> bool {
+    use chrono::TimeZone;
+    let floor = chrono::Utc.with_ymd_and_hms(2006, 1, 1, 0, 0, 0).unwrap();
+    let ceiling = chrono::Utc::now() + chrono::Duration::days(1);
+    *t >= floor && *t <= ceiling
+}
+
+fn parse_line(line: &str) -> Option<RawPlay> {
+    use chrono::{Datelike, Timelike};
+    let p = serde_json::from_str::<LogLine>(line).ok()?;
+    let when = chrono::DateTime::parse_from_rfc3339(&p.played_at).ok()?;
+    if !plausible(&when) {
+        return None;
+    }
+    let local = when.with_timezone(&chrono::Local);
+    Some(RawPlay {
+        local_day: local.format("%Y-%m-%d").to_string(),
+        local_dow: local.weekday().num_days_from_monday() as u8,
+        local_hour: local.hour() as u8,
+        track_id: p.track_id,
+        played_at: p.played_at,
+        isrc: p.isrc,
+        title: p.title,
+        artists: p.artists,
+    })
+}
+
+/// Parse the log, reusing the last parse while the file on disk has not moved.
+///
+/// The same shape as `read_playlist_cached`, and for the same reason turned up a size
+/// larger: the History tab filters as you type, and re-reading and re-parsing a log that
+/// grows for ever on every keystroke is the one thing that would make this tab unusable
+/// after a few years. mtime and size together are what invalidate it — the poller only ever
+/// appends, so size alone would almost do, but a restored or rewritten file need not change
+/// length and `std::fs` gives both for free.
+fn cached_plays(data_dir: &Path) -> Result<Option<std::sync::Arc<Vec<RawPlay>>>, String> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Cache = Mutex<
+        Option<(
+            std::path::PathBuf,
+            std::time::SystemTime,
+            u64,
+            Arc<Vec<RawPlay>>,
+        )>,
+    >;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+
     let path = data_dir.join("history").join("plays.jsonl");
-    let contents = match std::fs::read_to_string(&path) {
-        Ok(c) => c,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(PlayLog {
-                has_file: false,
-                tracked_since: None,
-                total_plays: 0,
-                plays: Vec::new(),
-            });
-        }
+    let meta = match std::fs::metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("Couldn't read {}: {e}", path.display())),
     };
+    let stamp = meta.modified().map_err(|e| e.to_string())?;
+    let size = meta.len();
 
-    let mut plays: Vec<Play> = Vec::new();
-    let mut tracked_since: Option<String> = None;
-
-    for line in contents.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((p, t, n, plays)) = guard.as_ref() {
+            if *p == path && *t == stamp && *n == size {
+                return Ok(Some(Arc::clone(plays)));
+            }
         }
-        // Same tolerance as read_plays: an interrupted append can leave one partial line,
-        // and losing the whole view over it would be the wrong trade.
-        let Ok(p) = serde_json::from_str::<LogLine>(line) else {
-            continue;
-        };
-        if tracked_since
-            .as_deref()
-            .is_none_or(|ts| p.played_at.as_str() < ts)
-        {
-            tracked_since = Some(p.played_at.clone());
-        }
-        // Three tests, strongest first. The id settles a play of the very release a
-        // playlist holds; the ISRC settles a play of any other release of that recording;
-        // the name pair is left only for the lines logged before the poller carried a code.
-        // An empty title can't be matched on, and must not match every other empty one.
-        let in_library = library
-            .ids
-            .contains(crate::track_id::bare_track_id(&p.track_id))
-            || p.isrc
-                .as_deref()
-                .and_then(isrc_key)
-                .is_some_and(|code| library.isrcs.contains(&code))
-            || (!p.title.trim().is_empty()
-                && library.names.contains(&name_key(&p.title, &p.artists)));
-        plays.push(Play {
-            track_id: p.track_id,
-            played_at: p.played_at,
-            title: p.title,
-            artists: p.artists,
-            in_library,
-        });
     }
 
-    let total_plays = plays.len();
-    // The poller appends chronologically, so reversing is enough and beats sorting. It is
-    // only "enough" because nothing else writes this file.
-    plays.reverse();
+    let contents = std::fs::read_to_string(&path)
+        .map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+    // Same tolerance as read_plays: an interrupted append can leave one partial line, and
+    // losing the whole view over it would be the wrong trade.
+    let plays: Vec<RawPlay> = contents
+        .lines()
+        .filter_map(|l| parse_line(l.trim()))
+        .collect();
+    let plays = Arc::new(plays);
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((path, stamp, size, Arc::clone(&plays)));
+    }
+    Ok(Some(plays))
+}
 
-    Ok(PlayLog {
+/// Whether any active playlist holds this play's song.
+///
+/// Three tests, strongest first. The id settles a play of the very release a playlist holds;
+/// the ISRC settles a play of any other release of that recording; the name pair is left
+/// only for the lines logged before the poller carried a code. An empty title can't be
+/// matched on, and must not match every other empty one.
+fn in_library(p: &RawPlay, library: &Library) -> bool {
+    library
+        .ids
+        .contains(crate::track_id::bare_track_id(&p.track_id))
+        || p.isrc
+            .as_deref()
+            .and_then(isrc_key)
+            .is_some_and(|code| library.isrcs.contains(&code))
+        || (!p.title.trim().is_empty() && library.names.contains(&name_key(&p.title, &p.artists)))
+}
+
+fn to_play(p: &RawPlay, library: &Library) -> Play {
+    Play {
+        track_id: p.track_id.clone(),
+        played_at: p.played_at.clone(),
+        title: p.title.clone(),
+        artists: p.artists.clone(),
+        in_library: in_library(p, library),
+    }
+}
+
+/// Every local day from the first play to the last, in order, with no gaps.
+pub fn day_buckets(plays: &[RawPlay]) -> Vec<DayBucket> {
+    use std::collections::HashMap;
+    let mut by_day: HashMap<&str, (u8, Vec<u32>, u32)> = HashMap::new();
+    let (mut lo, mut hi): (Option<&str>, Option<&str>) = (None, None);
+    for p in plays {
+        let e = by_day
+            .entry(&p.local_day)
+            .or_insert_with(|| (p.local_dow, vec![0; 24], 0));
+        e.1[p.local_hour as usize] += 1;
+        e.2 += 1;
+        if lo.is_none_or(|d| p.local_day.as_str() < d) {
+            lo = Some(&p.local_day);
+        }
+        if hi.is_none_or(|d| p.local_day.as_str() > d) {
+            hi = Some(&p.local_day);
+        }
+    }
+    let (Some(lo), Some(hi)) = (lo, hi) else {
+        return Vec::new();
+    };
+    let parse = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+    let (Some(first), Some(last)) = (parse(lo), parse(hi)) else {
+        return Vec::new();
+    };
+
+    use chrono::Datelike;
+    let mut out = Vec::new();
+    let mut day = first;
+    while day <= last {
+        let iso = day.format("%Y-%m-%d").to_string();
+        match by_day.remove(iso.as_str()) {
+            Some((dow, hours, total)) => out.push(DayBucket {
+                iso,
+                dow,
+                hours,
+                total,
+            }),
+            None => out.push(DayBucket {
+                dow: day.weekday().num_days_from_monday() as u8,
+                iso,
+                hours: vec![0; 24],
+                total: 0,
+            }),
+        }
+        let Some(next) = day.succ_opt() else { break };
+        day = next;
+    }
+    out
+}
+
+/// What the tab needs before it shows anything: the headline counts, and the per-day,
+/// per-hour buckets both charts are drawn from.
+///
+/// The buckets and not the plays. A decade of listening is tens of thousands of plays and
+/// megabytes of JSON across the IPC bridge every time the tab opens, where the charts only
+/// ever wanted counts — about a day's worth of numbers per day, whatever the volume.
+pub fn summary(data_dir: &Path, library: &Library) -> Result<HistorySummary, String> {
+    let Some(plays) = cached_plays(data_dir)? else {
+        return Ok(HistorySummary {
+            has_file: false,
+            tracked_since: None,
+            total_plays: 0,
+            outside_count: 0,
+            days: Vec::new(),
+        });
+    };
+    Ok(HistorySummary {
         has_file: true,
-        tracked_since,
-        total_plays,
-        plays,
+        tracked_since: plays
+            .iter()
+            .map(|p| p.played_at.as_str())
+            .min()
+            .map(String::from),
+        total_plays: plays.len(),
+        outside_count: plays.iter().filter(|p| !in_library(p, library)).count(),
+        days: day_buckets(&plays),
     })
+}
+
+/// One window of the log, newest first.
+///
+/// Filtering happens here rather than in the view because the alternative is shipping every
+/// play to the webview so it can throw most of them away — and then doing it again on the
+/// next keystroke.
+pub fn page(
+    data_dir: &Path,
+    library: &Library,
+    filter: &str,
+    outside_only: bool,
+    offset: usize,
+    limit: usize,
+) -> Result<HistoryPage, String> {
+    let Some(plays) = cached_plays(data_dir)? else {
+        return Ok(HistoryPage {
+            total_matches: 0,
+            rows: Vec::new(),
+        });
+    };
+    let needle = filter.trim().to_lowercase();
+    // The poller appends chronologically, so walking backwards is the newest-first order
+    // the view wants and beats sorting. It is only "enough" because nothing else writes it.
+    let matched = plays.iter().rev().filter(|p| {
+        if outside_only && in_library(p, library) {
+            return false;
+        }
+        if needle.is_empty() {
+            return true;
+        }
+        p.title.to_lowercase().contains(&needle)
+            || p.artists.iter().any(|a| a.to_lowercase().contains(&needle))
+    });
+    // Counted and sliced in one pass over the iterator rather than collecting the matches:
+    // a bare filter on a decade of plays would otherwise allocate the whole log to return
+    // five hundred rows.
+    let mut total_matches = 0usize;
+    let mut rows = Vec::new();
+    for p in matched {
+        if total_matches >= offset && rows.len() < limit {
+            rows.push(to_play(p, library));
+        }
+        total_matches += 1;
+    }
+    Ok(HistoryPage {
+        total_matches,
+        rows,
+    })
+}
+
+/// The most played songs between two local days, inclusive.
+///
+/// Keyed by bare id so a relinked uri and the catalog one it points at count as one song
+/// rather than splitting the total between them.
+pub fn top_tracks(
+    data_dir: &Path,
+    library: &Library,
+    from: &str,
+    to: &str,
+    limit: usize,
+) -> Result<Vec<TopTrack>, String> {
+    let Some(plays) = cached_plays(data_dir)? else {
+        return Ok(Vec::new());
+    };
+    use std::collections::HashMap;
+    let mut by_id: HashMap<&str, TopTrack> = HashMap::new();
+    for p in plays.iter() {
+        if p.local_day.as_str() < from || p.local_day.as_str() > to {
+            continue;
+        }
+        let key = crate::track_id::bare_track_id(&p.track_id);
+        match by_id.get_mut(key) {
+            Some(t) => {
+                t.count += 1;
+                t.in_library = t.in_library || in_library(p, library);
+            }
+            None => {
+                by_id.insert(
+                    key,
+                    TopTrack {
+                        id: p.track_id.clone(),
+                        title: if p.title.trim().is_empty() {
+                            p.track_id.clone()
+                        } else {
+                            p.title.clone()
+                        },
+                        artists: p.artists.clone(),
+                        count: 1,
+                        in_library: in_library(p, library),
+                    },
+                );
+            }
+        }
+    }
+    let mut out: Vec<TopTrack> = by_id.into_values().collect();
+    out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.title.cmp(&b.title)));
+    out.truncate(limit);
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -330,6 +595,16 @@ mod tests {
         lib(v, &[])
     }
 
+    /// The whole log, newest first — what `read_log` used to hand back, assembled from the
+    /// paged reader so these tests go on exercising the join they were written for.
+    fn rows(dir: &std::path::Path, library: &Library) -> Vec<Play> {
+        page(dir, library, "", false, 0, usize::MAX).unwrap().rows
+    }
+
+    fn sum(dir: &std::path::Path, library: &Library) -> HistorySummary {
+        summary(dir, library).unwrap()
+    }
+
     fn with_isrcs(codes: &[&str]) -> Library {
         Library {
             ids: Default::default(),
@@ -348,14 +623,16 @@ mod tests {
                 r#"{"track_id":"spotify:track:bbb","played_at":"2026-01-02T10:00:00Z","title":"Second","artists":["B","C"]}"#,
             ],
         );
-        let log = read_log(&dir, &ids(&[])).unwrap();
+        let log = rows(&dir, &ids(&[]));
 
-        assert!(log.has_file);
-        assert_eq!(log.total_plays, 2);
-        assert_eq!(log.tracked_since.as_deref(), Some("2026-01-01T10:00:00Z"));
-        assert_eq!(log.plays[0].title, "Second", "newest first");
-        assert_eq!(log.plays[0].artists, vec!["B", "C"]);
-        assert_eq!(log.plays[1].title, "First");
+        let s = sum(&dir, &ids(&[]));
+        assert!(s.has_file);
+        assert_eq!(s.total_plays, 2);
+        assert_eq!(s.tracked_since.as_deref(), Some("2026-01-01T10:00:00Z"));
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].title, "Second", "newest first");
+        assert_eq!(log[0].artists, vec!["B", "C"]);
+        assert_eq!(log[1].title, "First");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -373,10 +650,10 @@ mod tests {
             ],
         );
         // The set holds bare ids, which is what the command builds from the playlists.
-        let log = read_log(&dir, &ids(&["kept"])).unwrap();
+        let log = rows(&dir, &ids(&["kept"]));
 
-        let gone = &log.plays[0];
-        let kept = &log.plays[1];
+        let gone = &log[0];
+        let kept = &log[1];
         assert_eq!((gone.title.as_str(), gone.in_library), ("Gone", false));
         assert_eq!((kept.title.as_str(), kept.in_library), ("Kept", true));
 
@@ -401,8 +678,8 @@ mod tests {
             &["4cOdK2wGLETKBW3PvgPWqT"],
             &[("soho nights", "the puppini sisters")],
         );
-        let log = read_log(&dir, &library).unwrap();
-        assert!(log.plays[0].in_library, "matched on name, not id");
+        let log = rows(&dir, &library);
+        assert!(log[0].in_library, "matched on name, not id");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -417,8 +694,8 @@ mod tests {
                 r#"{"track_id":"spotify:track:unknown","played_at":"2026-01-01T10:00:00Z","title":"","artists":[]}"#,
             ],
         );
-        let log = read_log(&dir, &lib(&[], &[("", "")])).unwrap();
-        assert!(!log.plays[0].in_library, "an empty title matches nothing");
+        let log = rows(&dir, &lib(&[], &[("", "")]));
+        assert!(!log[0].in_library, "an empty title matches nothing");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -433,17 +710,18 @@ mod tests {
                 r#"{"track_id":"spotify:track:bb"#,
             ],
         );
-        let log = read_log(&dir, &ids(&[])).unwrap();
-        assert_eq!(log.total_plays, 1);
-        assert_eq!(log.plays[0].title, "Fine");
+        let log = rows(&dir, &ids(&[]));
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].title, "Fine");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_log_that_does_not_exist_yet_is_not_an_error() {
         let dir = unique_dir("lognofile");
-        let log = read_log(&dir, &ids(&[])).unwrap();
-        assert!(!log.has_file && log.total_plays == 0 && log.plays.is_empty());
+        let s = sum(&dir, &ids(&[]));
+        assert!(!s.has_file && s.total_plays == 0 && s.days.is_empty());
+        assert!(rows(&dir, &ids(&[])).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -458,8 +736,8 @@ mod tests {
                 r#"{"track_id":"spotify:track:played","played_at":"2026-01-01T10:00:00Z","isrc":"GBAAA0000001","title":"Your Song","artists":["Ewan McGregor"]}"#,
             ],
         );
-        let log = read_log(&dir, &with_isrcs(&["GBAAA0000001"])).unwrap();
-        assert!(log.plays[0].in_library);
+        let log = rows(&dir, &with_isrcs(&["GBAAA0000001"]));
+        assert!(log[0].in_library);
     }
 
     #[test]
@@ -471,8 +749,8 @@ mod tests {
                 r#"{"track_id":"spotify:track:played","played_at":"2026-01-01T10:00:00Z","isrc":"gbaaa0000001","title":"X","artists":["A"]}"#,
             ],
         );
-        let log = read_log(&dir, &with_isrcs(&["GBAAA0000001"])).unwrap();
-        assert!(log.plays[0].in_library);
+        let log = rows(&dir, &with_isrcs(&["GBAAA0000001"]));
+        assert!(log[0].in_library);
     }
 
     #[test]
@@ -486,8 +764,8 @@ mod tests {
                 r#"{"track_id":"spotify:track:played","played_at":"2026-01-01T10:00:00Z","isrc":"   ","title":"X","artists":["A"]}"#,
             ],
         );
-        let log = read_log(&dir, &with_isrcs(&["  ", ""])).unwrap();
-        assert!(!log.plays[0].in_library);
+        let log = rows(&dir, &with_isrcs(&["  ", ""]));
+        assert!(!log[0].in_library);
     }
 
     #[test]
@@ -499,8 +777,8 @@ mod tests {
                 r#"{"track_id":"spotify:track:played","played_at":"2026-01-01T10:00:00Z","isrc":"GBAAA0000002","title":"X","artists":["A"]}"#,
             ],
         );
-        let log = read_log(&dir, &with_isrcs(&["GBAAA0000001"])).unwrap();
-        assert!(!log.plays[0].in_library);
+        let log = rows(&dir, &with_isrcs(&["GBAAA0000001"]));
+        assert!(!log[0].in_library);
     }
 
     #[test]
@@ -514,9 +792,9 @@ mod tests {
                 r#"{"track_id":"spotify:track:aaa","played_at":"2026-01-01T10:00:00Z","title":"X","artists":["A"]}"#,
             ],
         );
-        let log = read_log(&dir, &ids(&["aaa"])).unwrap();
-        assert_eq!(log.total_plays, 1);
-        assert!(log.plays[0].in_library);
+        let log = rows(&dir, &ids(&["aaa"]));
+        assert_eq!(log.len(), 1);
+        assert!(log[0].in_library);
     }
 
     #[test]
@@ -528,5 +806,200 @@ mod tests {
         );
         assert_eq!(isrc_key(""), None);
         assert_eq!(isrc_key("   "), None);
+    }
+
+    // --- the paged reader, the buckets and the range rollup ------------------------------
+
+    #[test]
+    fn a_page_reports_every_match_and_returns_only_its_slice() {
+        let dir = unique_dir("logpage");
+        let lines: Vec<String> = (0..10)
+            .map(|i| {
+                format!(
+                    r#"{{"track_id":"spotify:track:t{i}","played_at":"2026-01-{:02}T10:00:00Z","title":"Song {i}","artists":["A"]}}"#,
+                    i + 1
+                )
+            })
+            .collect();
+        write_log(&dir, &lines.iter().map(|s| s.as_str()).collect::<Vec<_>>());
+
+        let first = page(&dir, &ids(&[]), "", false, 0, 4).unwrap();
+        assert_eq!(
+            first.total_matches, 10,
+            "the count is of matches, not of rows"
+        );
+        assert_eq!(first.rows.len(), 4);
+        assert_eq!(first.rows[0].title, "Song 9", "newest first");
+
+        let second = page(&dir, &ids(&[]), "", false, 4, 4).unwrap();
+        assert_eq!(second.total_matches, 10);
+        assert_eq!(second.rows[0].title, "Song 5");
+
+        let past_the_end = page(&dir, &ids(&[]), "", false, 99, 4).unwrap();
+        assert_eq!(past_the_end.total_matches, 10);
+        assert!(past_the_end.rows.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_filter_searches_the_whole_log_not_just_the_page() {
+        // The point of filtering here rather than in the view: a match on play one is found
+        // even when only the newest few are ever rendered.
+        let dir = unique_dir("logfilter");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:old","played_at":"2026-01-01T10:00:00Z","title":"Bitter Sweet Symphony","artists":["The Verve"]}"#,
+                r#"{"track_id":"spotify:track:n1","played_at":"2026-02-01T10:00:00Z","title":"Something","artists":["B"]}"#,
+                r#"{"track_id":"spotify:track:n2","played_at":"2026-03-01T10:00:00Z","title":"Else","artists":["C"]}"#,
+            ],
+        );
+        let hit = page(&dir, &ids(&[]), "bitter", false, 0, 1).unwrap();
+        assert_eq!(hit.total_matches, 1);
+        assert_eq!(hit.rows[0].title, "Bitter Sweet Symphony");
+
+        let by_artist = page(&dir, &ids(&[]), "verve", false, 0, 10).unwrap();
+        assert_eq!(by_artist.total_matches, 1, "artists are searched too");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_outside_scope_keeps_only_the_plays_no_playlist_holds() {
+        let dir = unique_dir("logscope");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:kept","played_at":"2026-01-01T10:00:00Z","title":"Kept","artists":["A"]}"#,
+                r#"{"track_id":"spotify:track:gone","played_at":"2026-01-02T10:00:00Z","title":"Gone","artists":["B"]}"#,
+            ],
+        );
+        let only_outside = page(&dir, &ids(&["kept"]), "", true, 0, 10).unwrap();
+        assert_eq!(only_outside.total_matches, 1);
+        assert_eq!(only_outside.rows[0].title, "Gone");
+        assert_eq!(sum(&dir, &ids(&["kept"])).outside_count, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_buckets_keep_the_days_nobody_listened_on() {
+        let dir = unique_dir("logdays");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:a","played_at":"2026-03-10T12:00:00Z","title":"A","artists":[]}"#,
+                r#"{"track_id":"spotify:track:b","played_at":"2026-03-13T12:00:00Z","title":"B","artists":[]}"#,
+            ],
+        );
+        let days = sum(&dir, &ids(&[])).days;
+        // Midday UTC lands on the same calendar day in every real time zone, so the span is
+        // four days wherever this runs.
+        assert_eq!(days.len(), 4, "first to last with no gaps");
+        assert_eq!(days[0].total, 1);
+        assert_eq!(days[1].total, 0);
+        assert_eq!(days[2].total, 0);
+        assert_eq!(days[3].total, 1);
+        assert_eq!(days.iter().map(|d| d.hours.len()).max(), Some(24));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bucket_counts_its_hour_and_numbers_monday_zero() {
+        let dir = unique_dir("loghour");
+        // 2026-03-09 was a Monday. Noon keeps it Monday in every zone.
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:a","played_at":"2026-03-09T12:00:00Z","title":"A","artists":[]}"#,
+            ],
+        );
+        let days = sum(&dir, &ids(&[])).days;
+        assert_eq!(days.len(), 1);
+        assert_eq!(days[0].dow, 0, "Monday is row zero");
+        assert_eq!(days[0].hours.iter().sum::<u32>(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_timestamp_outside_the_plausible_window_is_left_out() {
+        let dir = unique_dir("logwindow");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:ok","played_at":"2026-01-01T10:00:00Z","title":"Fine","artists":[]}"#,
+                r#"{"track_id":"spotify:track:old","played_at":"1998-01-01T10:00:00Z","title":"Before Spotify","artists":[]}"#,
+                r#"{"track_id":"spotify:track:bad","played_at":"not a date","title":"Junk","artists":[]}"#,
+            ],
+        );
+        assert_eq!(sum(&dir, &ids(&[])).total_plays, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn top_tracks_count_one_song_once_across_the_releases_it_was_played_from() {
+        let dir = unique_dir("logtop");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:aaa","played_at":"2026-03-10T12:00:00Z","title":"Twice","artists":["A"]}"#,
+                r#"{"track_id":"aaa","played_at":"2026-03-10T13:00:00Z","title":"Twice","artists":["A"]}"#,
+                r#"{"track_id":"spotify:track:bbb","played_at":"2026-03-10T14:00:00Z","title":"Once","artists":["B"]}"#,
+            ],
+        );
+        let top = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", 10).unwrap();
+        assert_eq!(top.len(), 2);
+        assert_eq!((top[0].title.as_str(), top[0].count), ("Twice", 2));
+        assert_eq!(top[0].id, "spotify:track:aaa", "a uri the player can take");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn top_tracks_ignore_what_falls_outside_the_range() {
+        let dir = unique_dir("logtoprange");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:in","played_at":"2026-03-10T12:00:00Z","title":"In","artists":[]}"#,
+                r#"{"track_id":"spotify:track:out","played_at":"2026-04-10T12:00:00Z","title":"Out","artists":[]}"#,
+            ],
+        );
+        let top = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", 10).unwrap();
+        assert_eq!(top.len(), 1);
+        assert_eq!(top[0].title, "In");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_read_sees_a_log_that_has_grown_since_the_first() {
+        // The cache is keyed on mtime and size, and the poller appends while the app is
+        // open, so a stale answer here would be a tab that never shows today's plays.
+        let dir = unique_dir("logcache");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:a","played_at":"2026-03-10T12:00:00Z","title":"A","artists":[]}"#,
+            ],
+        );
+        assert_eq!(sum(&dir, &ids(&[])).total_plays, 1);
+
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:a","played_at":"2026-03-10T12:00:00Z","title":"A","artists":[]}"#,
+                r#"{"track_id":"spotify:track:b","played_at":"2026-03-10T13:00:00Z","title":"B","artists":[]}"#,
+            ],
+        );
+        assert_eq!(
+            sum(&dir, &ids(&[])).total_plays,
+            2,
+            "the cache noticed the append"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

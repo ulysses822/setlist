@@ -308,6 +308,27 @@ body {
   margin: 12px 0 4px;
 }
 
+/* The count and the pager share a line: the pager is only there when there is more than one
+   window, and a row that appears and disappears should not move the count. */
+.page-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pager {
+  display: flex;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.pager .link:disabled {
+  color: var(--border);
+  cursor: default;
+  text-decoration: none;
+}
+
 /* The only visible state the charts keep. Each ancestor is a link back up the ladder. */
 .crumb {
   display: flex;
