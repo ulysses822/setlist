@@ -254,7 +254,7 @@ body {
    timestamps lines up rather than ragging against variable-length titles. */
 .play-row {
   display: grid;
-  grid-template-columns: 110px 20px 2fr 1fr 140px;
+  grid-template-columns: 110px 20px 2fr 1fr 140px 24px;
   align-items: baseline;
   gap: 12px;
   padding: 6px 4px;
@@ -285,6 +285,54 @@ body {
 .play-row.playing .play-title {
   color: var(--accent);
   font-weight: 600;
+}
+
+/* Anchors the add menu, which is absolutely positioned against it. */
+.row-add {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* A glyph rather than an icon: it sits beside the play button, which is 13px of svg, and a
+   drawn plus at that size reads as a smudge. */
+.add-btn {
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.add-menu {
+  max-height: 280px;
+  overflow-y: auto;
+  min-width: 220px;
+}
+
+/* The base item is a plain left-aligned button; these carry a pin, a name and a count. */
+.add-menu .kebab-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.add-pin {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.add-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.add-count {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Information, not a warning: a play outside the library is the normal case for anything

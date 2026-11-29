@@ -12,10 +12,11 @@
 // the webview and let it filter — is a tab that gets slower every year it runs.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import AddToPlaylist from "./AddToPlaylist";
 import { api, type HistoryPage, type HistorySummary } from "./api";
 import HistoryCharts from "./HistoryCharts";
 import type { Selection } from "./historyStats";
-import { isLocalTrack } from "./metricsCalc";
+import { bareId, isLocalTrack } from "./metricsCalc";
 import { useNowPlaying } from "./player";
 import RowPlayButton from "./RowPlayButton";
 
@@ -62,6 +63,13 @@ export default function HistoryView() {
   const [sel, setSelState] = useState<Selection>(remembered.sel);
   const [offset, setOffsetState] = useState(remembered.offset);
   const [page, setPage] = useState<HistoryPage | null>(null);
+  /** Bare ids staged into a playlist during this visit. The backend will agree on the next
+   *  read — `read_all_local` prefers `staged/` over the mirror, so the join already counts a
+   *  staged add as in-library — but the row should stop saying otherwise now rather than
+   *  after a reload. Dropped on reload, which is also how it self-corrects if the staged
+   *  edit is later discarded. */
+  const [staged, setStaged] = useState<Set<string>>(new Set());
+  const [note, setNote] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   // Written through on every change, so what comes back is what you left.
   const setSummary = (v: HistorySummary | null) => {
@@ -101,6 +109,8 @@ export default function HistoryView() {
     setError(null);
     try {
       setSummary(await api.historySummary());
+      setStaged(new Set());
+      setNote(null);
     } catch (e) {
       setSummary(null);
       setError(String(e));
@@ -262,6 +272,15 @@ export default function HistoryView() {
                 )}
               </p>
 
+              {note && (
+                <p className={`status ${note.kind}`}>
+                  {note.text}
+                  <button className="link" onClick={() => setNote(null)}>
+                    Dismiss
+                  </button>
+                </p>
+              )}
+
               <ol className="play-log">
                 {rows.map((p) => (
                   // played_at is unique per track from Spotify's own history, so the pair is
@@ -286,11 +305,29 @@ export default function HistoryView() {
                     />
                     <span className="play-title">{p.title || p.track_id}</span>
                     <span className="play-artist">{p.artists.join(", ")}</span>
-                    {!p.in_library && (
+                    {/* The slot is always drawn, empty or not, so the add button to its
+                        right keeps its column when a row loses the mark. */}
+                    {!p.in_library && !staged.has(bareId(p.track_id)) ? (
                       <span className="play-outside" title="Not in any of your playlists">
                         not in a playlist
                       </span>
+                    ) : (
+                      <span />
                     )}
+                    <AddToPlaylist
+                      trackId={p.track_id}
+                      disabled={isLocalTrack(p.track_id)}
+                      onDone={(name, added) => {
+                        setStaged((s) => new Set(s).add(bareId(p.track_id)));
+                        setNote({
+                          kind: "ok",
+                          text: added
+                            ? `Added ${p.title || "that song"} to ${name}. Review and send it from Library.`
+                            : `${name} already has ${p.title || "that song"}.`,
+                        });
+                      }}
+                      onError={(text) => setNote({ kind: "err", text })}
+                    />
                   </li>
                 ))}
               </ol>
