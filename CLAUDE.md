@@ -21,17 +21,31 @@ The `compile_error!` is unconditional, so there is no flag or feature that gets 
 building here. Plan around it rather than fighting it:
 
 - **Verifiable in-session:** `npm run build`, `npm run test:web`, `npm run lint:web`,
-  and `node --check` on `scripts/get-refresh-token.mjs` / `templates/poll-plays.mjs`. That covers
-  the whole frontend, the two standalone Node scripts, docs and workflows.
-- **Not verifiable in-session:** `cargo build`, `clippy`, `cargo fmt --check`, the Rust suite,
-  and running the app (needs Windows, WebView2, the credential manager, and real Spotify
-  credentials).
+  `node --check` on `scripts/get-refresh-token.mjs` / `templates/poll-plays.mjs`, and
+  `cargo fmt --check`. That covers the whole frontend, the two standalone Node scripts, docs
+  and workflows.
+- **Not verifiable in-session:** `cargo build`, `clippy`, the Rust suite, and running the app
+  (needs Windows, WebView2, the credential manager, and real Spotify credentials).
+
+`cargo fmt` is the exception among the cargo commands because it parses rather than compiles,
+so `cargo fmt --manifest-path src-tauri/Cargo.toml --check` works here and is worth running on
+every Rust change. **It is also the most misleading green you can get.** Formatting passing
+says nothing about whether the code compiles, and reporting "fmt passes locally" next to a
+Rust change invites reading it as more than it is. 0.2.10's branch failed CI on a missing
+`#[derive(Debug)]` while fmt was clean — one whole cycle, roughly six minutes, for something
+no amount of local checking here could have caught. Say "formatted here, compiled by CI".
+
+GitHub itself is reached with `gh api` (REST) in cloud sessions — the built-in GitHub MCP
+server is retired for this account and `gh` porcelain (`gh pr`, `gh release`, …) is refused
+because GraphQL is blocked. So `gh api repos/ulysses822/setlist/...` for everything: dispatching
+a workflow, reading check runs, opening a PR, merging one.
 
 For a change under `src-tauri/`, push a branch and let `.github/workflows/ci.yml` be the
 verification — its `rust` job runs on `windows-latest` and gates `cargo fmt --check`, `clippy
 -D warnings` and the full suite. Cold run is roughly 6 minutes. Report it that way: say CI
-verified it, not that the tests were run, and never hand-wave a `cargo fmt` result — a
-formatting miss fails the build and is the cheapest thing to get wrong from here.
+verified it, not that the tests were run. Run `cargo fmt` before pushing so the cheapest
+failure is off the table, and read your own Rust adversarially for the rest, because clippy
+with `-D warnings` is strict and every miss costs a full cycle.
 
 Lockfile bumps are the exception to all of that: cargo's resolver works here even though the
 compiler does not. `cargo update`, `cargo metadata --locked`, `cargo fetch --locked` and
@@ -66,10 +80,38 @@ Say what it actually was, though. A harness reproduces the stylesheet, not the l
 WebView2 is not this Chromium. "Measured in a headless harness at these widths" is honest;
 "verified" is not, and a look at the real app on Windows is still owed before release.
 
-Tags and releases cannot be touched from here at all. Pushing a tag, deleting one, and
-deleting a release have each come back 403 or have no tool behind them; dispatching
-`release.yml` is the only route in, and it cuts its own tag. Don't retry the 403 — hand the
-steps to the user.
+Two mechanics that cost a few attempts each time. Playwright lives outside the project, is
+CommonJS, and `NODE_PATH` does not apply to ESM, so a harness script needs the absolute path
+and the default import:
+
+```js
+import pw from "/opt/node-tools/node_modules/playwright/index.js";
+const { chromium } = pw;
+```
+
+And measure clipping explicitly — `scrollWidth > clientWidth` on the elements in a fixed grid
+column. A column that is too narrow truncates silently and looks fine in a screenshot, which
+is how `.play-when` sat clipped at every width until it was measured rather than eyeballed.
+
+Tags and releases cannot be touched from here at all. Pushing a tag, deleting one, deleting a
+release, and **editing or publishing** one have each come back 403 or have no tool behind them;
+dispatching `release.yml` is the only route in, and it cuts its own tag. Don't retry the 403 —
+hand the steps to the user.
+
+That last one shapes how a release ends, so plan for it rather than discovering it: the
+workflow leaves a **draft** whose body is only its own install blurb and the installer's
+SHA-256. Writing the release notes into it is a manual step the user has to do. Draft the
+notes, write the whole body — notes, then the workflow's existing text — to a file, and send
+them that file to paste in one go. Passing `publish: true` to the dispatch skips the draft but
+then the release ships with no notes at all, so it is only worth it when nobody wants any.
+
+The GitHub REST **contents** API is also blocked for writes in cloud sessions: committing a
+file through it comes back 403 telling you to `git push` instead. For a change to a repo that
+isn't checked out — the user's data repo, say — clone it, commit, push. Use
+`git clone --filter=blob:none --sparse --depth 1` and then `git sparse-checkout set <dir>`:
+it keeps the clone small and, for the data repo, keeps the user's personal listening history
+out of the container entirely, which is the right default for a file you have no reason to
+read.
 
 A release bumps itself: dispatch `release.yml` with a `version` and it runs
 `scripts/bump-version.mjs`, commits, and pushes that commit once the build has passed.
@@ -157,9 +199,62 @@ config and delegates. `spotify.rs` holds shared state, the rate-limiter (pacing,
 cooldowns the UI counts down) and the HTTP client; `spotify/` splits into `auth` (PKCE, keychain,
 loopback), `store` (reading/writing playlist files), `sync` (push planning), `player`.
 `git.rs` shells out to the real `git` binary; `metrics.rs` fetches and caches ReccoBeats audio
-features; `history.rs` reads the play log two ways — `read_plays` aggregates per track for the
-stale view and drops the log's title/artists, `read_log` keeps them because the History tab's
-whole subject is plays whose track no playlist holds.
+features; `history.rs` reads the play log four ways — `read_plays` aggregates per track for the
+stale view and drops the log's title/artists, while `summary` (counts and the per-day, per-hour
+buckets the charts are drawn from), `page` (one filtered window of rows) and `top_tracks` (a
+date range rolled up) keep them, because the History tab's whole subject is plays whose track
+no playlist holds. `history/import.rs` is the only writer. Parsing is cached on mtime and size,
+the same shape as `read_playlist_cached`.
+
+### The listening log, and why the poller isn't the record
+
+`history/plays.jsonl` in the data folder. Three things about it are settled, were each
+expensive to establish, and should not be re-litigated: where the plays come from, what the
+log's completeness depends on, and the order it has to stay in.
+
+**The poller cannot be complete, and the schedule is not the lever.** `recently-played` returns
+the last 50 tracks and nothing older, so any stretch busier than that loses the excess when it
+happens. And GitHub grants a fraction of the runs the cron asks for: measured on one real data
+repo over 28 days, **100 runs against 1,344 requested**, median gap 6.9 hours, and in 99
+consecutive gaps not one under 3 hours — which rules out the random dropping GitHub's own docs
+describe, since that would predict about 37 of them. Tripling the request rate to every 10
+minutes was granted **one run in 55 requests**. The delay happens before run creation and is
+widely reported on private repos with no official answer and no fix. `templates/poll-plays.yml`
+keeps `7,37` as a best-effort convenience. Changing the cron, moving off the hour, or asking
+more often has been tried and measured; don't spend another cycle on it.
+
+**Completeness comes from Spotify instead.** Their "Extended streaming history" export reaches
+back to the account's creation date, and `history/import.rs` merges it in (Setup, section 6).
+So a gap in the log is a delay, not a loss, which is what makes the schedule tolerable. Note
+that `recently-played`'s 50-track ceiling is hard — the `before` cursor cannot page past it,
+per several developer reports — so widening what one poll recovers is not an option either.
+
+As of 0.2.10 **the importer has never seen a real export**, which is what its dry run is for
+and why it has one. Two of its rules are assumptions about two different Spotify surfaces: that
+a stream under 30 seconds is not a play (Spotify's documented threshold, so `recently-played`
+would not return it, so importing one would inflate every count against the tab's own past),
+and that the two sources timestamp the same stream identically once normalised to the second.
+The dry run measures both against the overlap with what the poller already logged — read
+`new_inside_covered_range` and `near_duplicates` before touching `MIN_MS_PLAYED` or the match
+key. Don't "simplify" either rule away; they are load-bearing and the comments say why.
+
+**The log must stay in timestamp order.** `page` reads it backwards instead of sorting, which
+is only sound while nothing writes it out of order. The poller appends chronologically; the
+importer therefore merges and rewrites the whole file rather than appending, carries existing
+lines across byte-for-byte rather than re-serialising them (it is the one file here Spotify
+cannot regenerate, and a reformatting rewrite can drop a field this version doesn't read), and
+swaps the replacement in by rename. Any future writer inherits all of that.
+
+And two measurements, so nobody re-derives them. **Size is not a problem:** 174 bytes a play, compressing
+19×, so a decade of listening (~117,000 plays) is 19.4 MB on disk but about 1.0 MB in the git
+pack, parsed in ~105 ms in *Node* and faster in Rust, with a summary payload of 340 KB over
+IPC. One file is correct at that size; splitting by year buys nothing measurable and
+complicates the poller, the importer and the cache. **Actions minutes are not a problem
+either, but the reason is counterintuitive:** GitHub rounds every job up to a whole minute, so
+a nine-second poll bills as one, and 2,000 included minutes caps polling at about one run every
+22 minutes regardless of job length. Half-hourly would be 1,440 billed minutes, 72% of the
+allowance — except that only ~3.5 runs a day actually fire, so real spend is around $0.64 a
+month. Frequency was never the constraint; what GitHub grants is.
 
 ### Frontend (`src/`)
 
@@ -176,10 +271,19 @@ Three top-level tabs: Setup and Library, plus `HistoryView` for the listening lo
 is a tab rather than part of Library because the two hold different sets — the log keeps
 plays of songs you removed, heard elsewhere, or never had. It switches between the log list
 and `HistoryCharts`, whose shaping lives in `historyStats.ts` (the names differ by more
-than a capital on purpose — see the Windows casing trap above): that module buckets by *local*
-time deliberately (a UTC hour column answers "when do I listen" wrongly, and differently
-either side of a DST boundary), and every day-grained chart shares one scale across the
-whole log rather than renormalising per selection.
+than a capital on purpose — see the Windows casing trap above). The bucketing itself is the
+backend's: `history.rs` buckets by *local* day and hour deliberately (a UTC hour column answers
+"when do I listen" wrongly, and differently either side of a DST boundary) and sends counts, so
+the webview never holds the plays. The cost is that a machine which changes time zone wants a
+restart before the charts agree with it.
+
+What `historyStats.ts` owns is the drill-down: all time → a year (one bar per month) → a month
+→ a week, with all-time showing weeks while they stay legible and years past that, because an
+import can land a decade and a week per bar is 523 columns at that length. Every day-grained
+chart shares one scale across the whole log rather than renormalising per selection; the coarse
+rungs scale against their own bars, since nothing is compared across those zooms. Bars carry an
+identity separate from their label — `weekLabel` renders "week of 2 Mar", which recurs
+annually, and labels were the React keys until a log long enough to collide existed.
 
 Pure logic lives in `.ts` modules with `.test.ts` beside them (`playlistDiff`, `lint`,
 `metricsCalc`, `format`, `historyStats`) — node environment, no jsdom. Rendering is
@@ -203,6 +307,10 @@ untested.
 - Commit subjects are a sentence in the imperative with no `feat:`/`fix:` prefix, describing the
   change from the user's side. Reasoning goes in the body. One concern per commit.
 - Rust is `cargo fmt` default. TypeScript has no formatter — match the file you are editing.
+- Seven function arguments is the ceiling: clippy's `too_many_arguments` fires at eight and
+  `-D warnings` turns that into a failed build. `push_playlist` and the `history_page` command
+  both sit at seven. Past that, group them — `history::PageQuery` is the pattern, and the call
+  sites read better for it than `"", false, "", "", 0, 500` did.
 - Doc comments in TypeScript use `/** */` (not `///`, which TypeScript only reads as a
   triple-slash directive and will not show on hover).
 - A UI change is not verified by a type-check. Run the app and say what you clicked.
