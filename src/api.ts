@@ -346,10 +346,17 @@ export const api = {
   gitPull: () => invoke<PullOutcome>("git_pull"),
   // The whole play log, newest first, for the History tab.
   historySummary: () => invoke<HistorySummary>("history_summary"),
-  historyPage: (filter: string, outsideOnly: boolean, offset: number, limit: number) =>
-    invoke<HistoryPage>("history_page", { filter, outsideOnly, offset, limit }),
-  historyTop: (from: string, to: string, limit: number) =>
-    invoke<TopTrack[]>("history_top", { from, to, limit }),
+  // `from`/`to` are inclusive local days (YYYY-MM-DD); "" leaves that side unbounded.
+  historyPage: (
+    filter: string,
+    outsideOnly: boolean,
+    from: string,
+    to: string,
+    offset: number,
+    limit: number
+  ) => invoke<HistoryPage>("history_page", { filter, outsideOnly, from, to, offset, limit }),
+  historyTop: (from: string, to: string, outsideOnly: boolean, limit: number) =>
+    invoke<TopTrack[]>("history_top", { from, to, outsideOnly, limit }),
   // Merge a Spotify extended streaming history export into the log. `apply` false is a dry
   // run that writes nothing — always the first call, since the report is what says whether
   // the import's rules match this export.

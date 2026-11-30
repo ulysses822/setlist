@@ -270,11 +270,24 @@ fn history_page(
     app: tauri::AppHandle,
     filter: String,
     outside_only: bool,
+    from: String,
+    to: String,
     offset: usize,
     limit: usize,
 ) -> Result<history::HistoryPage, String> {
     let (data_dir, library) = history_library(&app)?;
-    history::page(&data_dir, &library, &filter, outside_only, offset, limit)
+    history::page(
+        &data_dir,
+        &library,
+        &history::PageQuery {
+            filter: &filter,
+            outside_only,
+            from: &from,
+            to: &to,
+            offset,
+            limit,
+        },
+    )
 }
 
 /// The most played songs between two local days, inclusive.
@@ -283,10 +296,11 @@ fn history_top(
     app: tauri::AppHandle,
     from: String,
     to: String,
+    outside_only: bool,
     limit: usize,
 ) -> Result<Vec<history::TopTrack>, String> {
     let (data_dir, library) = history_library(&app)?;
-    history::top_tracks(&data_dir, &library, &from, &to, limit)
+    history::top_tracks(&data_dir, &library, &from, &to, outside_only, limit)
 }
 
 /// Merge a Spotify extended streaming history export into the log.

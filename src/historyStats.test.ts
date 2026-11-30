@@ -120,6 +120,74 @@ describe("timeline", () => {
     expect(timeline(sept, { level: "month", key: "2026-09" }).scale).toBe(2);
     expect(timeline(sept, { level: "week", key: "2026-09-14" }).scale).toBe(2);
   });
+
+  // A streaming-history import can land years of plays at once, which is what the year rung
+  // is for: a week per bar is 523 columns on a decade, each under four pixels wide.
+  it("switches all time from weeks to years once the weeks stop being legible", () => {
+    const short = timeline(days("2024-01-01", "2025-06-30"), { level: "all" });
+    expect(short.grain).toBe("week");
+
+    const long = timeline(days("2017-01-01", "2026-12-31"), { level: "all" });
+    expect(long.grain).toBe("year");
+    expect(long.bars).toHaveLength(10);
+    expect(long.bars.map((b) => b.tick)).toEqual([
+      "2017", "2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026",
+    ]);
+  });
+
+  it("drills from a year into its months, and from a month on down as before", () => {
+    const decade = days("2017-01-01", "2026-12-31", {
+      "2019-04-02": [9, 10],
+      "2019-11-20": [21],
+    });
+    const yr = timeline(decade, { level: "all" }).bars[2];
+    expect(yr.into).toEqual({ level: "year", key: "2019" });
+
+    const months = timeline(decade, { level: "year", key: "2019" });
+    expect(months.grain).toBe("month");
+    expect(months.bars).toHaveLength(12);
+    expect(months.bars[3].value).toBe(2); // April
+    expect(months.bars[3].into).toEqual({ level: "month", key: "2019-04" });
+
+    // And the rungs below it are untouched by the new one above.
+    expect(timeline(decade, { level: "month", key: "2019-04" }).grain).toBe("day");
+  });
+
+  it("gives every bar an identity its label can't supply", () => {
+    // weekLabel renders "week of 2 Mar", which recurs every year. The labels were the React
+    // keys, so two years of history reused one bar's DOM for another's data.
+    const twoYears = days("2024-01-01", "2025-12-31");
+    for (const sel of [
+      { level: "all" } as const,
+      { level: "year", key: "2024" } as const,
+      { level: "month", key: "2024-03" } as const,
+    ]) {
+      const keys = timeline(twoYears, sel).bars.map((b) => b.key);
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+
+  it("scales a coarse rung against its own bars, not against a day", () => {
+    // A year's plays and a day's are different quantities; there is nothing to compare
+    // across that zoom, and sharing the day ceiling would flatten every year to nothing.
+    const decade = days("2017-01-01", "2026-12-31", { "2019-04-02": [9, 10] });
+    expect(timeline(decade, { level: "all" }).scale).toBe(2);
+  });
+});
+
+describe("selectedDays at year level", () => {
+  const twoYears = days("2024-12-30", "2025-01-02");
+
+  it("takes one calendar year, and not the neighbouring days either side", () => {
+    expect(selectedDays(twoYears, { level: "year", key: "2024" }).map((d) => d.iso)).toEqual([
+      "2024-12-30",
+      "2024-12-31",
+    ]);
+    expect(selectedDays(twoYears, { level: "year", key: "2025" }).map((d) => d.iso)).toEqual([
+      "2025-01-01",
+      "2025-01-02",
+    ]);
+  });
 });
 
 describe("profile", () => {

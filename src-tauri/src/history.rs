@@ -428,30 +428,50 @@ pub fn summary(data_dir: &Path, library: &Library) -> Result<HistorySummary, Str
     })
 }
 
+/// Which plays a page is asked for, and which window of them to return.
+///
+/// A struct rather than six more arguments: `page` was already at the edge of what clippy
+/// will accept, and the date bounds pushed it over. They also read better named at the call
+/// site, where `""`, `false`, `""`, `""`, `0`, `500` would not.
+pub struct PageQuery<'a> {
+    /// Matched against title and artists, case-insensitively. Empty matches everything.
+    pub filter: &'a str,
+    pub outside_only: bool,
+    /// Inclusive local-day bounds, `YYYY-MM-DD`. Empty means unbounded on that side.
+    ///
+    /// Local days rather than timestamps because that is what the user picked in a date
+    /// field, and because the buckets the charts are drawn from are local days too — a UTC
+    /// bound would select a different set of plays than the chart the user clicked.
+    pub from: &'a str,
+    pub to: &'a str,
+    pub offset: usize,
+    pub limit: usize,
+}
+
 /// One window of the log, newest first.
 ///
 /// Filtering happens here rather than in the view because the alternative is shipping every
 /// play to the webview so it can throw most of them away — and then doing it again on the
 /// next keystroke.
-pub fn page(
-    data_dir: &Path,
-    library: &Library,
-    filter: &str,
-    outside_only: bool,
-    offset: usize,
-    limit: usize,
-) -> Result<HistoryPage, String> {
+pub fn page(data_dir: &Path, library: &Library, q: &PageQuery<'_>) -> Result<HistoryPage, String> {
     let Some(plays) = cached_plays(data_dir)? else {
         return Ok(HistoryPage {
             total_matches: 0,
             rows: Vec::new(),
         });
     };
-    let needle = filter.trim().to_lowercase();
+    let needle = q.filter.trim().to_lowercase();
     // The poller appends chronologically, so walking backwards is the newest-first order
-    // the view wants and beats sorting. It is only "enough" because nothing else writes it.
+    // the view wants and beats sorting. It is only "enough" because `import` is careful to
+    // keep it that way when it merges an export in.
     let matched = plays.iter().rev().filter(|p| {
-        if outside_only && in_library(p, library) {
+        if !q.from.is_empty() && p.local_day.as_str() < q.from {
+            return false;
+        }
+        if !q.to.is_empty() && p.local_day.as_str() > q.to {
+            return false;
+        }
+        if q.outside_only && in_library(p, library) {
             return false;
         }
         if needle.is_empty() {
@@ -466,7 +486,7 @@ pub fn page(
     let mut total_matches = 0usize;
     let mut rows = Vec::new();
     for p in matched {
-        if total_matches >= offset && rows.len() < limit {
+        if total_matches >= q.offset && rows.len() < q.limit {
             rows.push(to_play(p, library));
         }
         total_matches += 1;
@@ -481,11 +501,22 @@ pub fn page(
 ///
 /// Keyed by bare id so a relinked uri and the catalog one it points at count as one song
 /// rather than splitting the total between them.
+///
+/// `outside_only` is what makes an imported log usable rather than merely large. Going down
+/// the unplaylisted plays is how you find songs worth filing, and a decade of history turns
+/// that from a list you can reach the end of into tens of thousands of rows in no useful
+/// order. Ranked by play count it stays a shortlist however long the log gets: the song you
+/// played forty times and never filed is the one you were looking for.
+///
+/// Filtered after the rollup, not before. A song counts as outside the library once, for all
+/// its plays, so dropping the in-library plays first would rank a song by the half of its
+/// plays that happened to fall in range.
 pub fn top_tracks(
     data_dir: &Path,
     library: &Library,
     from: &str,
     to: &str,
+    outside_only: bool,
     limit: usize,
 ) -> Result<Vec<TopTrack>, String> {
     let Some(plays) = cached_plays(data_dir)? else {
@@ -521,7 +552,10 @@ pub fn top_tracks(
             }
         }
     }
-    let mut out: Vec<TopTrack> = by_id.into_values().collect();
+    let mut out: Vec<TopTrack> = by_id
+        .into_values()
+        .filter(|t| !outside_only || !t.in_library)
+        .collect();
     out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.title.cmp(&b.title)));
     out.truncate(limit);
     Ok(out)
@@ -601,10 +635,24 @@ mod tests {
         lib(v, &[])
     }
 
+    /// A page query with no date bounds — what most of these tests want.
+    fn q<'a>(filter: &'a str, outside_only: bool, offset: usize, limit: usize) -> PageQuery<'a> {
+        PageQuery {
+            filter,
+            outside_only,
+            from: "",
+            to: "",
+            offset,
+            limit,
+        }
+    }
+
     /// The whole log, newest first — what `read_log` used to hand back, assembled from the
     /// paged reader so these tests go on exercising the join they were written for.
     fn rows(dir: &std::path::Path, library: &Library) -> Vec<Play> {
-        page(dir, library, "", false, 0, usize::MAX).unwrap().rows
+        page(dir, library, &q("", false, 0, usize::MAX))
+            .unwrap()
+            .rows
     }
 
     fn sum(dir: &std::path::Path, library: &Library) -> HistorySummary {
@@ -829,7 +877,7 @@ mod tests {
             .collect();
         write_log(&dir, &lines.iter().map(|s| s.as_str()).collect::<Vec<_>>());
 
-        let first = page(&dir, &ids(&[]), "", false, 0, 4).unwrap();
+        let first = page(&dir, &ids(&[]), &q("", false, 0, 4)).unwrap();
         assert_eq!(
             first.total_matches, 10,
             "the count is of matches, not of rows"
@@ -837,11 +885,11 @@ mod tests {
         assert_eq!(first.rows.len(), 4);
         assert_eq!(first.rows[0].title, "Song 9", "newest first");
 
-        let second = page(&dir, &ids(&[]), "", false, 4, 4).unwrap();
+        let second = page(&dir, &ids(&[]), &q("", false, 4, 4)).unwrap();
         assert_eq!(second.total_matches, 10);
         assert_eq!(second.rows[0].title, "Song 5");
 
-        let past_the_end = page(&dir, &ids(&[]), "", false, 99, 4).unwrap();
+        let past_the_end = page(&dir, &ids(&[]), &q("", false, 99, 4)).unwrap();
         assert_eq!(past_the_end.total_matches, 10);
         assert!(past_the_end.rows.is_empty());
 
@@ -861,11 +909,11 @@ mod tests {
                 r#"{"track_id":"spotify:track:n2","played_at":"2026-03-01T10:00:00Z","title":"Else","artists":["C"]}"#,
             ],
         );
-        let hit = page(&dir, &ids(&[]), "bitter", false, 0, 1).unwrap();
+        let hit = page(&dir, &ids(&[]), &q("bitter", false, 0, 1)).unwrap();
         assert_eq!(hit.total_matches, 1);
         assert_eq!(hit.rows[0].title, "Bitter Sweet Symphony");
 
-        let by_artist = page(&dir, &ids(&[]), "verve", false, 0, 10).unwrap();
+        let by_artist = page(&dir, &ids(&[]), &q("verve", false, 0, 10)).unwrap();
         assert_eq!(by_artist.total_matches, 1, "artists are searched too");
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -881,10 +929,117 @@ mod tests {
                 r#"{"track_id":"spotify:track:gone","played_at":"2026-01-02T10:00:00Z","title":"Gone","artists":["B"]}"#,
             ],
         );
-        let only_outside = page(&dir, &ids(&["kept"]), "", true, 0, 10).unwrap();
+        let only_outside = page(&dir, &ids(&["kept"]), &q("", true, 0, 10)).unwrap();
         assert_eq!(only_outside.total_matches, 1);
         assert_eq!(only_outside.rows[0].title, "Gone");
         assert_eq!(sum(&dir, &ids(&["kept"])).outside_count, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_date_range_narrows_the_page_by_the_local_day_a_play_landed_on() {
+        // What the date fields drive, and what makes a log of years navigable: without it
+        // the only way back is Older, five hundred rows at a time.
+        let dir = unique_dir("logdates");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:a","played_at":"2024-05-01T10:00:00Z","title":"Old","artists":[]}"#,
+                r#"{"track_id":"spotify:track:b","played_at":"2025-07-15T10:00:00Z","title":"Middle","artists":[]}"#,
+                r#"{"track_id":"spotify:track:c","played_at":"2026-02-20T10:00:00Z","title":"New","artists":[]}"#,
+            ],
+        );
+        let bounded = |from: &str, to: &str| {
+            page(
+                &dir,
+                &ids(&[]),
+                &PageQuery {
+                    filter: "",
+                    outside_only: false,
+                    from,
+                    to,
+                    offset: 0,
+                    limit: 10,
+                },
+            )
+            .unwrap()
+        };
+
+        // Both ends are inclusive.
+        let mid = bounded("2025-01-01", "2025-12-31");
+        assert_eq!(mid.total_matches, 1);
+        assert_eq!(mid.rows[0].title, "Middle");
+
+        // Either side alone is open-ended.
+        assert_eq!(bounded("2025-01-01", "").total_matches, 2);
+        assert_eq!(bounded("", "2025-12-31").total_matches, 2);
+        assert_eq!(bounded("", "").total_matches, 3);
+
+        // The count is of every match in range, not of the rows returned — the pager reads
+        // it to decide whether there is an Older page.
+        let narrow = page(
+            &dir,
+            &ids(&[]),
+            &PageQuery {
+                filter: "",
+                outside_only: false,
+                from: "2024-01-01",
+                to: "2026-12-31",
+                offset: 0,
+                limit: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(narrow.total_matches, 3);
+        assert_eq!(narrow.rows.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn top_tracks_can_rank_only_the_songs_no_playlist_holds() {
+        let dir = unique_dir("logtopout");
+        write_log(
+            &dir,
+            &[
+                // The filed song is played more, so it would otherwise head the list.
+                r#"{"track_id":"spotify:track:kept","played_at":"2026-03-01T10:00:00Z","title":"Kept","artists":["A"]}"#,
+                r#"{"track_id":"spotify:track:kept","played_at":"2026-03-02T10:00:00Z","title":"Kept","artists":["A"]}"#,
+                r#"{"track_id":"spotify:track:kept","played_at":"2026-03-03T10:00:00Z","title":"Kept","artists":["A"]}"#,
+                r#"{"track_id":"spotify:track:loose","played_at":"2026-03-04T10:00:00Z","title":"Loose","artists":["B"]}"#,
+                r#"{"track_id":"spotify:track:loose","played_at":"2026-03-05T10:00:00Z","title":"Loose","artists":["B"]}"#,
+            ],
+        );
+        let library = ids(&["kept"]);
+        let all = top_tracks(&dir, &library, "2026-03-01", "2026-03-31", false, 10).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].title, "Kept");
+
+        let loose = top_tracks(&dir, &library, "2026-03-01", "2026-03-31", true, 10).unwrap();
+        assert_eq!(loose.len(), 1);
+        assert_eq!(loose[0].title, "Loose");
+        assert_eq!(loose[0].count, 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_outside_song_keeps_its_whole_count_when_the_list_is_narrowed_to_outside_songs() {
+        // Filtering before the rollup would have ranked it on whichever plays survived the
+        // filter, so a song played ten times would come back as one.
+        let dir = unique_dir("logtopcount");
+        let lines: Vec<String> = (1..=9)
+            .map(|d| {
+                format!(
+                    r#"{{"track_id":"spotify:track:loose","played_at":"2026-03-0{d}T10:00:00Z","title":"Loose","artists":[]}}"#
+                )
+            })
+            .collect();
+        write_log(&dir, &lines.iter().map(String::as_str).collect::<Vec<_>>());
+        let loose = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", true, 10).unwrap();
+        assert_eq!(loose.len(), 1);
+        assert_eq!(loose[0].count, 9);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -956,7 +1111,7 @@ mod tests {
                 r#"{"track_id":"spotify:track:bbb","played_at":"2026-03-10T14:00:00Z","title":"Once","artists":["B"]}"#,
             ],
         );
-        let top = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", 10).unwrap();
+        let top = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", false, 10).unwrap();
         assert_eq!(top.len(), 2);
         assert_eq!((top[0].title.as_str(), top[0].count), ("Twice", 2));
         assert_eq!(top[0].id, "spotify:track:aaa", "a uri the player can take");
@@ -974,7 +1129,7 @@ mod tests {
                 r#"{"track_id":"spotify:track:out","played_at":"2026-04-10T12:00:00Z","title":"Out","artists":[]}"#,
             ],
         );
-        let top = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", 10).unwrap();
+        let top = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", false, 10).unwrap();
         assert_eq!(top.len(), 1);
         assert_eq!(top[0].title, "In");
         let _ = std::fs::remove_dir_all(&dir);
