@@ -78,7 +78,9 @@ const UNDATED: &str = "~";
 /// should agree to the second; this measures whether they do.
 const NEAR_SECS: i64 = 120;
 
-#[derive(Serialize)]
+// Debug so a test can `unwrap_err` on a Result carrying one, which is how the "that folder
+// holds no export" case is asserted.
+#[derive(Debug, Serialize)]
 pub struct Report {
     pub files: usize,
     pub records: usize,
