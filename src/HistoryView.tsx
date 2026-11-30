@@ -43,6 +43,9 @@ const remembered: {
   view: View;
   /** Where the charts were drilled to, so coming back lands on the week you were reading. */
   sel: Selection;
+  /** Inclusive local-day bounds on the log list, "" for unbounded. */
+  dateFrom: string;
+  dateTo: string;
   offset: number;
 } = {
   summary: null,
@@ -50,6 +53,8 @@ const remembered: {
   scope: "all",
   view: "log",
   sel: { level: "all" },
+  dateFrom: "",
+  dateTo: "",
   offset: 0,
 };
 
@@ -61,6 +66,8 @@ export default function HistoryView() {
   const [scope, setScopeState] = useState<Scope>(remembered.scope);
   const [view, setViewState] = useState<View>(remembered.view);
   const [sel, setSelState] = useState<Selection>(remembered.sel);
+  const [dateFrom, setDateFromState] = useState(remembered.dateFrom);
+  const [dateTo, setDateToState] = useState(remembered.dateTo);
   const [offset, setOffsetState] = useState(remembered.offset);
   const [page, setPage] = useState<HistoryPage | null>(null);
   /** Bare ids staged into a playlist during this visit. The backend will agree on the next
@@ -101,6 +108,20 @@ export default function HistoryView() {
     remembered.offset = v;
     setOffsetState(v);
   };
+  // A new date range is a different set of plays, so the window into it starts again — the
+  // same reason changing the filter resets it.
+  const setDateFrom = (v: string) => {
+    remembered.dateFrom = v;
+    remembered.offset = 0;
+    setDateFromState(v);
+    setOffsetState(0);
+  };
+  const setDateTo = (v: string) => {
+    remembered.dateTo = v;
+    remembered.offset = 0;
+    setDateToState(v);
+    setOffsetState(0);
+  };
 
   const player = useNowPlaying();
 
@@ -132,7 +153,7 @@ export default function HistoryView() {
     let dropped = false;
     const run = () => {
       api
-        .historyPage(filter, scope === "outside", offset, PAGE)
+        .historyPage(filter, scope === "outside", dateFrom, dateTo, offset, PAGE)
         .then((p) => {
           if (!dropped) setPage(p);
         })
@@ -146,7 +167,7 @@ export default function HistoryView() {
       dropped = true;
       window.clearTimeout(timer.current);
     };
-  }, [showLog, filter, scope, offset]);
+  }, [showLog, filter, scope, dateFrom, dateTo, offset]);
 
   const rows = page?.rows ?? [];
   const matches = page?.total_matches ?? 0;
@@ -245,6 +266,43 @@ export default function HistoryView() {
                 </div>
               </div>
 
+              {/* The way back into a long log. Newer/Older alone is 500 rows a click, which
+                  is a few months of listening — fine for the log the poller built and
+                  hopeless once an import has filled in years of it. */}
+              <div className="lib-controls date-range">
+                <label>
+                  <span>From</span>
+                  <input
+                    type="date"
+                    name="history-from"
+                    value={dateFrom}
+                    max={dateTo || undefined}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>To</span>
+                  <input
+                    type="date"
+                    name="history-to"
+                    value={dateTo}
+                    min={dateFrom || undefined}
+                    onChange={(e) => setDateTo(e.target.value)}
+                  />
+                </label>
+                {(dateFrom !== "" || dateTo !== "") && (
+                  <button
+                    className="link"
+                    onClick={() => {
+                      setDateFrom("");
+                      setDateTo("");
+                    }}
+                  >
+                    Clear dates
+                  </button>
+                )}
+              </div>
+
               {/* The count is of every match, not of this window — the filter searches the
                   whole log, so a song from two years ago is found even though only the
                   newest few hundred are ever drawn. */}
@@ -289,8 +347,11 @@ export default function HistoryView() {
                     key={`${p.track_id}|${p.played_at}`}
                     className={`play-row ${player?.isPlaying(p.track_id) ? "playing" : ""}`}
                   >
+                    {/* The year is in there because an imported log runs to years, and
+                        "3 Mar 10:30" names ten different plays once it does. */}
                     <span className="play-when" title={new Date(p.played_at).toLocaleString()}>
                       {new Date(p.played_at).toLocaleString(undefined, {
+                        year: "2-digit",
                         month: "short",
                         day: "numeric",
                         hour: "2-digit",

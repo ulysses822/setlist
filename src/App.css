@@ -254,7 +254,10 @@ body {
    timestamps lines up rather than ragging against variable-length titles. */
 .play-row {
   display: grid;
-  grid-template-columns: 110px 20px 2fr 1fr 140px 24px;
+  /* 128px for the timestamp, not 110: it carries a two-digit year now that an imported log
+     spans years, and measured against this stylesheet the widest plausible locale rendering
+     ("Mar 3, 19, 10:30 PM") wants 118px. At 110 every row was quietly clipped. */
+  grid-template-columns: 128px 20px 2fr 1fr 140px 24px;
   align-items: baseline;
   gap: 12px;
   padding: 6px 4px;
@@ -558,7 +561,9 @@ body {
 
 .top-row {
   display: grid;
-  grid-template-columns: 20px 1.5fr 1fr 160px 36px 130px;
+  /* Trailing 24px is the add button, matching .play-row — the top list serves the same job
+     of picking keepers out, so it gets the same affordance in the same place. */
+  grid-template-columns: 20px 1.5fr 1fr 160px 36px 130px 24px;
   align-items: center;
   gap: 12px;
   padding: 5px 4px;
@@ -899,6 +904,48 @@ body {
 
 .secret-warn {
   color: var(--warn);
+}
+
+/* The date bounds on the log list. Its own row under the filter rather than beside it: the
+   two native date fields are wide, and squeezing them in next to the filter is what pushed
+   the scope buttons off the line at the 880 floor. */
+.date-range {
+  align-items: center;
+}
+
+.date-range label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.date-range input[type="date"] {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+/* What a streaming-history import would add. A list rather than a table: the rows are
+   sentences of differing length, and a table would pad the short ones into columns that
+   mean nothing. */
+.import-report {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.import-report li.hint,
+.import-report li.secret-warn {
+  font-size: 12px;
 }
 
 .conn {

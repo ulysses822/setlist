@@ -76,11 +76,14 @@ fn redirect_uri() -> String {
 }
 
 /// Open a native folder picker and return the chosen directory (None if cancelled).
-/// Used in Setup to choose the data folder without typing a path.
+///
+/// The caller supplies the dialog title because there are now two folders to choose and the
+/// titles are the only thing telling them apart: the data folder in Setup, and the unzipped
+/// Spotify export to import history from.
 #[tauri::command]
-async fn pick_folder() -> Result<Option<String>, String> {
+async fn pick_folder(title: String) -> Result<Option<String>, String> {
     let folder = rfd::AsyncFileDialog::new()
-        .set_title("Choose the Setlist data folder")
+        .set_title(title)
         .pick_folder()
         .await;
     Ok(folder.map(|f| f.path().to_string_lossy().to_string()))
@@ -267,11 +270,24 @@ fn history_page(
     app: tauri::AppHandle,
     filter: String,
     outside_only: bool,
+    from: String,
+    to: String,
     offset: usize,
     limit: usize,
 ) -> Result<history::HistoryPage, String> {
     let (data_dir, library) = history_library(&app)?;
-    history::page(&data_dir, &library, &filter, outside_only, offset, limit)
+    history::page(
+        &data_dir,
+        &library,
+        &history::PageQuery {
+            filter: &filter,
+            outside_only,
+            from: &from,
+            to: &to,
+            offset,
+            limit,
+        },
+    )
 }
 
 /// The most played songs between two local days, inclusive.
@@ -280,10 +296,32 @@ fn history_top(
     app: tauri::AppHandle,
     from: String,
     to: String,
+    outside_only: bool,
     limit: usize,
 ) -> Result<Vec<history::TopTrack>, String> {
     let (data_dir, library) = history_library(&app)?;
-    history::top_tracks(&data_dir, &library, &from, &to, limit)
+    history::top_tracks(&data_dir, &library, &from, &to, outside_only, limit)
+}
+
+/// Merge a Spotify extended streaming history export into the log.
+///
+/// `apply` false is a dry run: it reads the export and the log, reports what it would add,
+/// and writes nothing. That is the intended first step — the report's
+/// `new_inside_covered_range` and `near_duplicates` are what say whether the import's rules
+/// about what counts as a play actually match this export.
+#[tauri::command(async)]
+fn history_import(
+    app: tauri::AppHandle,
+    export_dir: String,
+    apply: bool,
+) -> Result<history::import::Report, String> {
+    let dir = export_dir.trim();
+    if dir.is_empty() {
+        return Err("Choose the folder holding the unzipped export.".into());
+    }
+    let cfg = config::load(&app)?;
+    let data_dir = config::resolve_data_dir(&cfg)?;
+    history::import::run(&data_dir, std::path::Path::new(dir), apply)
 }
 
 /// Open an external page in the default browser. Restricted to the hosts the Setup screen
@@ -752,6 +790,7 @@ pub fn run() {
             history_summary,
             history_page,
             history_top,
+            history_import,
             open_external,
             rate_limit_status,
             spotify_login,

@@ -10,9 +10,16 @@
 // What stays is everything that works on the buckets once they arrive, which is all of the
 // chart logic and none of the parsing.
 //
-// The ladder is: all time (one bar per week) -> a month (one bar per day) -> a week (one bar
-// per day). There is deliberately no hour-grained timeline: the profile already carries the
-// hour dimension at every rung, and a bar per hour would be mostly ones and zeroes.
+// The ladder is: all time -> a year (one bar per month) -> a month (one bar per day) -> a
+// week (one bar per day). There is deliberately no hour-grained timeline: the profile already
+// carries the hour dimension at every rung, and a bar per hour would be mostly ones and
+// zeroes.
+//
+// All time is the one rung whose grain depends on how much log there is, because it is the
+// only one covering an open-ended span. A week per bar is the right read for a few months and
+// falls apart on a decade — 523 bars, each under four pixels — which is not hypothetical now
+// that a streaming-history import can land years of plays in one go. So it shows weeks while
+// that stays legible and years beyond it, and the year rung exists to climb back down.
 
 import type { DayBucket } from "./api";
 
@@ -20,10 +27,27 @@ export type { DayBucket };
 
 export type Selection =
   | { level: "all" }
+  | { level: "year"; key: string } // YYYY
   | { level: "month"; key: string } // YYYY-MM
   | { level: "week"; key: string }; // YYYY-MM-DD of the Monday
 
+/**
+ * How many week bars all-time will draw before it switches to years.
+ *
+ * About two years of weeks. Past that the bars are thinner than the gaps between them, and
+ * the chart stops answering the question it is there for.
+ */
+const MAX_WEEK_BARS = 110;
+
 export interface Bar {
+  /**
+   * Identity for this bar, unique within the timeline.
+   *
+   * Separate from `label` because the labels are not unique once the log runs to years:
+   * `weekLabel` renders "week of 2 Mar", which recurs annually, and using it as a React key
+   * silently reuses one bar's DOM for another's data.
+   */
+  key: string;
   /** What clicking this bar selects, or null at the bottom of the ladder. */
   into: Selection | null;
   /** Human name for the bucket, used in the tooltip. */
@@ -34,7 +58,7 @@ export interface Bar {
 }
 
 export interface Timeline {
-  grain: "week" | "day";
+  grain: "year" | "month" | "week" | "day";
   bars: Bar[];
   /** The ceiling the bars are drawn against. */
   scale: number;
@@ -73,7 +97,11 @@ function addDays(iso: string, n: number): string {
 
 export function selectedDays(days: DayBucket[], sel: Selection): DayBucket[] {
   if (sel.level === "all") return days;
-  if (sel.level === "month") return days.filter((d) => d.iso.startsWith(`${sel.key}-`));
+  // Both are prefix matches on the ISO day, which is why the keys are ISO prefixes: "2026"
+  // and "2026-03" each select exactly the days whose iso starts with them.
+  if (sel.level === "year" || sel.level === "month") {
+    return days.filter((d) => d.iso.startsWith(`${sel.key}-`));
+  }
   const end = addDays(sel.key, 7);
   return days.filter((d) => d.iso >= sel.key && d.iso < end);
 }
@@ -84,6 +112,10 @@ const dayLabel = (iso: string) =>
 export const monthLabel = (key: string) =>
   fromDayIso(`${key}-01`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 
+/** The month a `YYYY-MM` key names, without the year — the year is the rung above it. */
+const shortMonth = (key: string) =>
+  fromDayIso(`${key}-01`).toLocaleDateString(undefined, { month: "short" });
+
 export const weekLabel = (key: string) =>
   `week of ${fromDayIso(key).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
 
@@ -91,34 +123,60 @@ export const weekdayName = (dow: number) =>
   // 2024-01-01 was a Monday, so dow maps straight onto the month's first seven days.
   new Date(2024, 0, 1 + dow).toLocaleDateString(undefined, { weekday: "short" });
 
-function weekBars(days: DayBucket[]): Bar[] {
-  const out: Bar[] = [];
-  let cur = "";
-  let ticked = "";
+/**
+ * Sum consecutive days into one total per bucket, oldest first.
+ *
+ * The three coarse grains differ only in how they key a day and what they write on the axis,
+ * so the grouping is shared. A running key is enough because the buckets arrive in order and
+ * a group's days are contiguous — no sort, and no map to collapse afterwards.
+ */
+function groupTotals(days: DayBucket[], keyOf: (iso: string) => string): [string, number][] {
+  const out: [string, number][] = [];
   for (const d of days) {
-    const key = mondayOf(d.iso);
-    if (key !== cur) {
-      cur = key;
-      // A week straddling two months belongs to its Monday's month, so the ladder stays
-      // predictable: the bar you clicked is always inside the month you land on.
-      const month = key.slice(0, 7);
-      out.push({
-        into: { level: "month", key: month },
-        label: weekLabel(key),
-        tick: month === ticked ? "" : fromDayIso(key).toLocaleDateString(undefined, { month: "short" }),
-        value: 0,
-      });
-      ticked = month;
-    }
-    out[out.length - 1].value += d.total;
+    const key = keyOf(d.iso);
+    if (out.length === 0 || out[out.length - 1][0] !== key) out.push([key, 0]);
+    out[out.length - 1][1] += d.total;
   }
   return out;
+}
+
+function weekBars(days: DayBucket[]): Bar[] {
+  let ticked = "";
+  return groupTotals(days, mondayOf).map(([key, value]) => {
+    // A week straddling two months belongs to its Monday's month, so the ladder stays
+    // predictable: the bar you clicked is always inside the month you land on.
+    const month = key.slice(0, 7);
+    const tick = month === ticked ? "" : shortMonth(month);
+    ticked = month;
+    return { key, into: { level: "month", key: month }, label: weekLabel(key), tick, value };
+  });
+}
+
+function monthBars(days: DayBucket[]): Bar[] {
+  return groupTotals(days, (iso) => iso.slice(0, 7)).map(([key, value]) => ({
+    key,
+    into: { level: "month", key },
+    label: monthLabel(key),
+    tick: shortMonth(key),
+    value,
+  }));
+}
+
+function yearBars(days: DayBucket[]): Bar[] {
+  return groupTotals(days, (iso) => iso.slice(0, 4)).map(([key, value]) => ({
+    key,
+    into: { level: "year", key },
+    label: key,
+    tick: key,
+    value,
+  }));
 }
 
 function dayBars(days: DayBucket[], level: "month" | "week"): Bar[] {
   return days.map((d) => {
     const n = Number(d.iso.slice(8));
     return {
+      key: d.iso,
       into: level === "month" ? { level: "week" as const, key: mondayOf(d.iso) } : null,
       label: dayLabel(d.iso),
       tick: level === "week" ? weekdayName(d.dow) : n === 1 || n % 7 === 0 ? String(n) : "",
@@ -135,9 +193,24 @@ function dayBars(days: DayBucket[], level: "month" | "week"): Bar[] {
  * look exactly as busy as a heavy one, which throws away most of the point of drilling in.
  */
 export function timeline(days: DayBucket[], sel: Selection): Timeline {
+  // The coarse rungs set their own ceiling from their own bars. A year's worth of plays and a
+  // day's are different quantities, so there is no shared scale to be had between them — and
+  // unlike the day rungs, nothing is being compared across a zoom.
+  const coarse = (grain: "year" | "month" | "week", bars: Bar[]): Timeline => ({
+    grain,
+    bars,
+    scale: Math.max(1, ...bars.map((b) => b.value)),
+  });
+
   if (sel.level === "all") {
-    const bars = weekBars(days);
-    return { grain: "week", bars, scale: Math.max(1, ...bars.map((b) => b.value)) };
+    const weeks = weekBars(days);
+    // Weeks while they are still legible, years past that. See MAX_WEEK_BARS.
+    return weeks.length <= MAX_WEEK_BARS
+      ? coarse("week", weeks)
+      : coarse("year", yearBars(days));
+  }
+  if (sel.level === "year") {
+    return coarse("month", monthBars(selectedDays(days, sel)));
   }
   return {
     grain: "day",

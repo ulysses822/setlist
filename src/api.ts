@@ -242,6 +242,31 @@ export interface TopTrack {
   in_library: boolean;
 }
 
+/** What merging a Spotify extended streaming history export into the log would do, or did. */
+export interface ImportReport {
+  files: number;
+  records: number;
+  skipped_not_track: number; // podcast episodes and records with no track uri
+  skipped_short: number; // streams too short for Spotify to count as a play
+  skipped_unparsable: number;
+  duplicates: number; // already in the log
+  new_plays: number;
+  /**
+   * New plays falling inside the range the log already covers. The number to read before
+   * applying: the poller was running across that range, so a large count means the export
+   * and the log disagree about what a play is, not that the poller missed that many.
+   */
+  new_inside_covered_range: number;
+  /**
+   * New plays landing within two minutes of a logged play of the same song without matching
+   * it exactly. Large means the two sources timestamp the same stream differently.
+   */
+  near_duplicates: number;
+  earliest: string | null;
+  latest: string | null;
+  applied: boolean;
+}
+
 // Aggregated plays for one track (id is the raw uri; re-key with bareId to join playlists).
 export interface PlayStat {
   id: string;
@@ -300,8 +325,9 @@ export const api = {
   getConfig: () => invoke<AppConfig>("get_config"),
   setConfig: (clientId: string, dataDir: string) =>
     invoke<void>("set_config", { clientId, dataDir }),
-  // Native folder picker (resolves to null if the user cancels).
-  pickFolder: () => invoke<string | null>("pick_folder"),
+  // Native folder picker (resolves to null if the user cancels). The title is the only
+  // thing distinguishing the data folder from an unzipped Spotify export, so it's required.
+  pickFolder: (title: string) => invoke<string | null>("pick_folder", { title }),
   // Show a folder in the system file explorer.
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   redirectUri: () => invoke<string>("redirect_uri"),
@@ -320,10 +346,22 @@ export const api = {
   gitPull: () => invoke<PullOutcome>("git_pull"),
   // The whole play log, newest first, for the History tab.
   historySummary: () => invoke<HistorySummary>("history_summary"),
-  historyPage: (filter: string, outsideOnly: boolean, offset: number, limit: number) =>
-    invoke<HistoryPage>("history_page", { filter, outsideOnly, offset, limit }),
-  historyTop: (from: string, to: string, limit: number) =>
-    invoke<TopTrack[]>("history_top", { from, to, limit }),
+  // `from`/`to` are inclusive local days (YYYY-MM-DD); "" leaves that side unbounded.
+  historyPage: (
+    filter: string,
+    outsideOnly: boolean,
+    from: string,
+    to: string,
+    offset: number,
+    limit: number
+  ) => invoke<HistoryPage>("history_page", { filter, outsideOnly, from, to, offset, limit }),
+  historyTop: (from: string, to: string, outsideOnly: boolean, limit: number) =>
+    invoke<TopTrack[]>("history_top", { from, to, outsideOnly, limit }),
+  // Merge a Spotify extended streaming history export into the log. `apply` false is a dry
+  // run that writes nothing — always the first call, since the report is what says whether
+  // the import's rules match this export.
+  historyImport: (exportDir: string, apply: boolean) =>
+    invoke<ImportReport>("history_import", { exportDir, apply }),
   // Per-track listening stats from the data repo's plays.jsonl (stale-track view).
   historyStats: () => invoke<HistoryReport>("history_stats"),
   // Open an allowlisted external page (GitHub / Spotify dashboard) in the browser.

@@ -17,6 +17,7 @@
 // `HistoryStats.ts` first and lands on `historyStats.ts` instead of this file. Linux CI
 // cannot see it — `fileNames.test.ts` is the guard that can.
 
+import AddToPlaylist from "./AddToPlaylist";
 import RowPlayButton from "./RowPlayButton";
 import { useEffect, useMemo, useState } from "react";
 import { api, type TopTrack } from "./api";
@@ -28,10 +29,11 @@ import {
   type Selection,
   selectedDays,
   timeline,
+  type Timeline,
   weekdayName,
   weekLabel,
 } from "./historyStats";
-import { isLocalTrack } from "./metricsCalc";
+import { bareId, isLocalTrack } from "./metricsCalc";
 import { useNowPlaying } from "./player";
 
 const TOP_N = 8;
@@ -46,8 +48,17 @@ interface Props {
 /** What the selection is called, for the breadcrumb and the chart notes. */
 function title(sel: Selection): string {
   if (sel.level === "all") return "All time";
+  if (sel.level === "year") return sel.key;
   if (sel.level === "month") return monthLabel(sel.key);
   return weekLabel(sel.key);
+}
+
+/** What the bars are and what clicking one does, said once per grain. */
+function grainNote(grain: Timeline["grain"]): string {
+  if (grain === "year") return "one bar per year · click a bar to open it";
+  if (grain === "month") return "one bar per month · click a bar to open it";
+  if (grain === "week") return "one bar per week · click a bar to open its month";
+  return "one bar per day";
 }
 
 export default function HistoryCharts({ days, sel, onSelect }: Props) {
@@ -64,6 +75,14 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
   const from = picked.length > 0 ? picked[0].iso : "";
   const to = picked.length > 0 ? picked[picked.length - 1].iso : "";
   const [top, setTop] = useState<TopTrack[]>([]);
+  /** Narrow the rollup to songs no playlist holds. The point of the list at that setting is
+   *  the shortlist an imported log otherwise buries: a decade of unplaylisted plays is tens
+   *  of thousands of rows in no useful order, and the one played forty times is the keeper. */
+  const [outsideOnly, setOutsideOnly] = useState(false);
+  /** Bare ids staged from this list, so a row stops offering what it just did. Mirrors the
+   *  same optimism in HistoryView, and reset the same way — by the next read. */
+  const [staged, setStaged] = useState<Set<string>>(new Set());
+  const [note, setNote] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   useEffect(() => {
     if (from === "") {
       setTop([]);
@@ -71,7 +90,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
     }
     let dropped = false;
     api
-      .historyTop(from, to, TOP_N)
+      .historyTop(from, to, outsideOnly, TOP_N)
       .then((t) => {
         if (!dropped) setTop(t);
       })
@@ -82,7 +101,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
     return () => {
       dropped = true;
     };
-  }, [from, to]);
+  }, [from, to, outsideOnly]);
 
   const plays = picked.reduce((a, d) => a + d.total, 0);
   const topMax = top.length > 0 ? top[0].count : 1;
@@ -102,6 +121,17 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
           <>
             <button className="link" onClick={() => onSelect({ level: "all" })}>
               All time
+            </button>
+            <span className="sep">›</span>
+          </>
+        )}
+        {(sel.level === "month" || sel.level === "week") && (
+          <>
+            <button
+              className="link"
+              onClick={() => onSelect({ level: "year", key: sel.key.slice(0, 4) })}
+            >
+              {sel.key.slice(0, 4)}
             </button>
             <span className="sep">›</span>
           </>
@@ -133,11 +163,11 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
           <div className="chart-head">
             <h3>Plays over time</h3>
             <span className="chart-note">
-              {tl.grain === "week"
-                ? "one bar per week · click a bar to open its month"
-                : sel.level === "month"
+              {tl.grain === "day"
+                ? sel.level === "month"
                   ? "one bar per day · click a bar to open its week"
-                  : "one bar per day, on the same scale as the month it came from"}
+                  : "one bar per day, on the same scale as the month it came from"
+                : grainNote(tl.grain)}
             </span>
           </div>
           <div className="tl">
@@ -147,7 +177,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
               // reads as a gap instead of as "one or two".
               const style = { height: b.value === 0 ? "2px" : `${Math.max(3, (b.value / tl.scale) * 100)}%` };
               return (
-                <div className="tl-col" key={b.label}>
+                <div className="tl-col" key={b.key}>
                   <div className="tl-track">
                     {b.into ? (
                       <button
@@ -217,16 +247,47 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
             <span>more</span>
           </div>
 
-          {top.length > 0 && (
-            <>
-              <div className="chart-head">
-                <h3>What you played</h3>
-                <span className="chart-note">
-                  most played {sel.level === "all" ? "overall" : `in ${title(sel)}`}
-                </span>
-              </div>
-              <ol className="top-list">
-                {top.map((t) => (
+          <div className="chart-head">
+            <h3>What you played</h3>
+            <span className="chart-note">
+              most played {sel.level === "all" ? "overall" : `in ${title(sel)}`}
+            </span>
+          </div>
+          <div className="lib-sort">
+            <button
+              className={`seg ${outsideOnly ? "" : "active"}`}
+              onClick={() => setOutsideOnly(false)}
+            >
+              Everything
+            </button>
+            <button
+              className={`seg ${outsideOnly ? "active" : ""}`}
+              onClick={() => setOutsideOnly(true)}
+            >
+              Not in a playlist
+            </button>
+          </div>
+
+          {note && (
+            <p className={`status ${note.kind}`}>
+              {note.text}
+              <button className="link" onClick={() => setNote(null)}>
+                Dismiss
+              </button>
+            </p>
+          )}
+
+          {top.length === 0 ? (
+            <p className="hint pad">
+              {outsideOnly
+                ? `Everything you played in ${title(sel).toLowerCase()} is in a playlist.`
+                : "No plays to rank here."}
+            </p>
+          ) : (
+            <ol className="top-list">
+              {top.map((t) => {
+                const marked = !t.in_library && !staged.has(bareId(t.id));
+                return (
                   <li className="top-row" key={t.id}>
                     <RowPlayButton
                       trackId={t.id}
@@ -240,15 +301,33 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
                       <i style={{ width: `${(t.count / topMax) * 100}%` }} />
                     </span>
                     <span className="top-n">{t.count}</span>
-                    {!t.in_library && (
+                    {/* Drawn whether marked or not, so the add button keeps its column when
+                        a row loses the mark. Same reason as the log rows. */}
+                    {marked ? (
                       <span className="play-outside" title="Not in any of your playlists">
                         not in a playlist
                       </span>
+                    ) : (
+                      <span />
                     )}
+                    <AddToPlaylist
+                      trackId={t.id}
+                      disabled={isLocalTrack(t.id)}
+                      onDone={(name, added) => {
+                        setStaged((s) => new Set(s).add(bareId(t.id)));
+                        setNote({
+                          kind: "ok",
+                          text: added
+                            ? `Added ${t.title} to ${name}. Review and send it from Library.`
+                            : `${name} already has ${t.title}.`,
+                        });
+                      }}
+                      onError={(text) => setNote({ kind: "err", text })}
+                    />
                   </li>
-                ))}
-              </ol>
-            </>
+                );
+              })}
+            </ol>
           )}
         </>
       )}
