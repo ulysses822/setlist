@@ -901,6 +901,23 @@ body {
   color: var(--warn);
 }
 
+/* What a streaming-history import would add. A list rather than a table: the rows are
+   sentences of differing length, and a table would pad the short ones into columns that
+   mean nothing. */
+.import-report {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.import-report li.hint,
+.import-report li.secret-warn {
+  font-size: 12px;
+}
+
 .conn {
   font-size: 12px;
 }

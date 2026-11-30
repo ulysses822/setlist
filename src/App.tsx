@@ -5,6 +5,7 @@ import { PlaybackBar, usePlayer } from "./player";
 import { useRateLimit } from "./rateLimit";
 import { GitChip, GitPanel, useGit } from "./git";
 import HistoryView from "./HistoryView";
+import HistoryImport from "./HistoryImport";
 import { ThemeToggle } from "./theme";
 import * as prefs from "./prefs";
 import "./App.css";
@@ -155,7 +156,7 @@ function App() {
   // Pick the data folder via the native folder picker (no path-typing needed).
   async function browseDataDir() {
     try {
-      const dir = await api.pickFolder();
+      const dir = await api.pickFolder("Choose the Setlist data folder");
       if (dir) {
         setDataDir(dir);
         await api.setConfig(clientId, dir); // persist so git status reads the new folder
@@ -763,6 +764,8 @@ function App() {
           </p>
         </div>
       </section>
+
+      <HistoryImport dataDir={dataDir} />
 
       {status && (
         <p className={`status ${status.kind} has-close`}>

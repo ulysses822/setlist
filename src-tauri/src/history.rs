@@ -1,10 +1,16 @@
 //! Read the listening-history log the poller appends (history/plays.jsonl) and aggregate it
-//! into per-track stats for the stale-track view. Read-only — the log itself is produced by
-//! the GitHub Actions poller (templates/poll-plays.mjs), never written here.
+//! into per-track stats for the stale-track view, the log list and the charts.
+//!
+//! Reading is all this file does — the log is produced by the GitHub Actions poller
+//! (templates/poll-plays.mjs). The one writer is `import`, which merges a Spotify extended
+//! streaming history export in to recover what the poller's schedule missed. That module
+//! owns the invariant `page` depends on: the log stays in timestamp order.
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+
+pub mod import;
 
 /// One appended play. The log also carries title/artists, but the app already has those from
 /// the playlist files, so only the id and timestamp are needed here.
