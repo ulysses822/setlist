@@ -862,8 +862,6 @@ mod tests {
         assert_eq!(isrc_key("   "), None);
     }
 
-    // --- the paged reader, the buckets and the range rollup ------------------------------
-
     #[test]
     fn a_page_reports_every_match_and_returns_only_its_slice() {
         let dir = unique_dir("logpage");

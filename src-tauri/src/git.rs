@@ -42,7 +42,6 @@ pub struct RepoStatus {
     /// the count is as stale as the last successful fetch, so "0" means "nothing known to be
     /// missing", not "up to date" — the whole point of the field is not to imply the latter.
     pub remote_checked: bool,
-    /// No uncommitted changes in the working tree.
     pub clean: bool,
     /// Both git user.name and user.email are set (committing fails otherwise).
     pub identity_ok: bool,
@@ -61,8 +60,6 @@ pub struct PullOutcome {
     pub pulled: bool,
     pub message: String,
 }
-
-// --- low-level git runner ---------------------------------------------------
 
 /// Windows gives every child process of a GUI app its own console window. The release build
 /// is `windows_subsystem = "windows"` and so owns no console to lend them, which means each
@@ -213,8 +210,6 @@ pub fn require_remote(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// --- status -----------------------------------------------------------------
-
 pub fn status(dir: &Path) -> Result<RepoStatus, String> {
     if !is_repo(dir) {
         return Err(
@@ -348,8 +343,6 @@ fn ahead_count(dir: &Path, branch: &str, has_upstream: bool) -> u32 {
         .and_then(|s| s.parse().ok())
         .unwrap_or(0)
 }
-
-// --- change analysis --------------------------------------------------------
 
 #[derive(Clone, Copy)]
 enum ChangeKind {
@@ -673,8 +666,6 @@ fn track_lines(prefix: &str, tracks: &[&TrackEntry]) -> String {
     s
 }
 
-// --- commit message ---------------------------------------------------------
-
 /// Build an editable commit message from the current working-tree changes.
 pub fn suggest_message(dir: &Path) -> Result<String, String> {
     let details = changes(dir)?;
@@ -715,8 +706,6 @@ fn compose_message(details: &[ChangeDetail]) -> String {
         }
     }
 }
-
-// --- commit & push ----------------------------------------------------------
 
 /// Ensure `.gitignore` excludes what `git add -A` must never pick up.
 ///
@@ -1063,8 +1052,6 @@ pub fn push(dir: &Path) -> Result<PushOutcome, String> {
 mod tests {
     use super::*;
 
-    // --- program resolution ----------------------------------------------
-
     /// The whole point of `find_program`: a relative `PATH` entry is never searched, so a
     /// `git.exe` sitting in whatever directory the app happened to be started from cannot be
     /// what we run. `""` is in the list because that is how Windows spells "the current
@@ -1266,8 +1253,6 @@ mod tests {
         assert!(msg.contains("\"A\": +1"));
         assert!(msg.contains("\"B\": −1"));
     }
-
-    // --- end-to-end against a real temp repo + bare remote ---
 
     use std::path::PathBuf;
     use std::process::Command;

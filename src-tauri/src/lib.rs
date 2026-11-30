@@ -22,7 +22,6 @@ fn client_id_of(cfg: &AppConfig) -> Result<String, String> {
     Ok(id.to_string())
 }
 
-/// Load config and require a non-empty Spotify client id.
 fn require_client_id(app: &tauri::AppHandle) -> Result<String, String> {
     client_id_of(&config::load(app)?)
 }
@@ -167,8 +166,6 @@ fn scaffold_history_logger(app: tauri::AppHandle) -> Result<ScaffoldReport, Stri
     Ok(report)
 }
 
-// --- Data-repo version control (git) ---------------------------------------
-
 /// Snapshot of the data repo for the Version-history panel: branch, pending changes (each
 /// summarized), and how far ahead of the remote it is.
 #[tauri::command(async)]
@@ -240,7 +237,7 @@ fn history_library(
         isrcs: Default::default(),
         names: Default::default(),
     };
-    for track in spotify::read_all_local(data_dir.clone(), staging)?
+    for track in spotify::read_all_local(&data_dir, &staging)?
         .into_iter()
         .flat_map(|p| p.tracks)
     {
@@ -397,13 +394,13 @@ fn list_local_playlists(app: tauri::AppHandle) -> Result<Vec<LocalPlaylist>, Str
     let cfg = config::load(&app)?;
     let data_dir = config::resolve_data_dir(&cfg)?;
     let staging = config::staging_dir(&data_dir)?;
-    spotify::list_local(data_dir, staging)
+    spotify::list_local(&data_dir, &staging)
 }
 
 #[tauri::command(async)]
 fn read_playlist(app: tauri::AppHandle, file: String) -> Result<PlaylistFile, String> {
     let cfg = config::load(&app)?;
-    spotify::read_local(config::resolve_data_dir(&cfg)?, file)
+    spotify::read_local(&config::resolve_data_dir(&cfg)?, &file)
 }
 
 /// "Save": cache edits (tracks + optional name/description) without touching the canonical
@@ -418,8 +415,8 @@ fn stage_playlist(
 ) -> Result<(), String> {
     let data_dir = config::resolve_data_dir(&config::load(&app)?)?;
     spotify::stage_local(
-        config::staging_dir(&data_dir)?,
-        file,
+        &config::staging_dir(&data_dir)?,
+        &file,
         name,
         description,
         tracks,
@@ -429,7 +426,7 @@ fn stage_playlist(
 #[tauri::command(async)]
 fn get_staged(app: tauri::AppHandle, file: String) -> Result<Option<spotify::StagedEdit>, String> {
     let data_dir = config::resolve_data_dir(&config::load(&app)?)?;
-    spotify::get_staged(config::staging_dir(&data_dir)?, file)
+    spotify::get_staged(&config::staging_dir(&data_dir)?, &file)
 }
 
 /// Every non-archived playlist with its effective (staged-or-canonical) tracks — for the
@@ -439,19 +436,19 @@ fn read_all_playlists(app: tauri::AppHandle) -> Result<Vec<spotify::NamedPlaylis
     let cfg = config::load(&app)?;
     let data_dir = config::resolve_data_dir(&cfg)?;
     let staging = config::staging_dir(&data_dir)?;
-    spotify::read_all_local(data_dir, staging)
+    spotify::read_all_local(&data_dir, &staging)
 }
 
 #[tauri::command(async)]
 fn clear_staged(app: tauri::AppHandle, file: String) -> Result<(), String> {
     let data_dir = config::resolve_data_dir(&config::load(&app)?)?;
-    spotify::clear_staged(config::staging_dir(&data_dir)?, file)
+    spotify::clear_staged(&config::staging_dir(&data_dir)?, &file)
 }
 
 #[tauri::command(async)]
 fn set_archived(app: tauri::AppHandle, file: String, archived: bool) -> Result<(), String> {
     let cfg = config::load(&app)?;
-    spotify::set_archived(config::resolve_data_dir(&cfg)?, file, archived)
+    spotify::set_archived(&config::resolve_data_dir(&cfg)?, &file, archived)
 }
 
 /// Mood goals and view state. Both are read once at startup and written through on change,
@@ -483,7 +480,7 @@ fn set_ui_state(app: tauri::AppHandle, state: serde_json::Value) -> Result<(), S
 #[tauri::command(async)]
 fn set_pinned(app: tauri::AppHandle, file: String, pinned: bool) -> Result<(), String> {
     let cfg = config::load(&app)?;
-    spotify::set_pinned(config::resolve_data_dir(&cfg)?, file, pinned)
+    spotify::set_pinned(&config::resolve_data_dir(&cfg)?, &file, pinned)
 }
 
 /// Create a new playlist locally (no Spotify call) so it works even while rate-limited.
@@ -496,7 +493,7 @@ fn create_playlist(
 ) -> Result<spotify::LocalPlaylist, String> {
     let cfg = config::load(&app)?;
     let data_dir = config::resolve_data_dir(&cfg)?;
-    spotify::create_local(data_dir, name, description)
+    spotify::create_local(&data_dir, &name, &description)
 }
 
 #[tauri::command]
@@ -536,13 +533,13 @@ fn track_playlists(app: tauri::AppHandle, track_ids: Vec<String>) -> Result<Vec<
     let cfg = config::load(&app)?;
     let data_dir = config::resolve_data_dir(&cfg)?;
     let staging = config::staging_dir(&data_dir)?;
-    spotify::playlists_containing(data_dir, staging, track_ids)
+    spotify::playlists_containing(&data_dir, &staging, track_ids)
 }
 
 #[tauri::command(async)]
 fn search_local_tracks(app: tauri::AppHandle, query: String) -> Result<Vec<LocalTrackHit>, String> {
     let cfg = config::load(&app)?;
-    spotify::search_local(config::resolve_data_dir(&cfg)?, query)
+    spotify::search_local(&config::resolve_data_dir(&cfg)?, &query)
 }
 
 /// Search the catalog for tracks, albums and artists at once — one request answers all

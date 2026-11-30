@@ -36,8 +36,9 @@ pub(crate) async fn fetch_tracks(
 
         for entry in page.items {
             let Some(track) = entry.item else { continue }; // skip fully-absent/local tracks
-                                                            // Prefer the original (pre-relink) uri so the stored id matches what the playlist
-                                                            // really references; fall back to the top-level uri when there's no relink.
+
+            // Prefer the original (pre-relink) uri so the stored id matches what the playlist
+            // really references; fall back to the top-level uri when there's no relink.
             let id = track.linked_from.map(|l| l.uri).unwrap_or(track.uri);
             out.push(TrackEntry {
                 id,
@@ -73,7 +74,6 @@ pub async fn pull_playlists(
     let playlists_dir = data_dir.join("playlists");
     std::fs::create_dir_all(&playlists_dir).map_err(err)?;
 
-    // Page through the user's playlists.
     let mut all: Vec<PlaylistObj> = Vec::new();
     let mut url = format!("{API}/me/playlists?limit=50");
     let mut pages = 0;
@@ -318,9 +318,7 @@ pub(crate) async fn fetch_one(
     })
 }
 
-// ---------------------------------------------------------------------------
 // Two-way sync (divergence detection + safe push)
-// ---------------------------------------------------------------------------
 
 #[derive(Serialize, Clone)]
 pub struct TrackLite {
@@ -606,7 +604,7 @@ pub async fn sync_status(
     data_dir: PathBuf,
     file: String,
 ) -> Result<SyncStatus, String> {
-    let baseline = read_local(data_dir.clone(), file.clone())?;
+    let baseline = read_local(&data_dir, &file)?;
 
     // A locally-created playlist isn't on Spotify yet — nothing to compare against.
     if baseline.spotify_id.is_empty() {
@@ -670,7 +668,7 @@ pub async fn push_playlist(
     tracks: Vec<TrackEntry>,
     strategy: PushStrategy,
 ) -> Result<PushResult, String> {
-    let baseline = read_local(data_dir.clone(), file.clone())?;
+    let baseline = read_local(&data_dir, &file)?;
     let pid = baseline.spotify_id.clone();
 
     // First push of a locally-created playlist: create it on Spotify, then add the tracks.
@@ -703,7 +701,7 @@ pub async fn push_playlist(
         }
         let updated = fetch_one(state, &client_id, &new_pid).await?;
         let file = write_playlist(&data_dir, &file, &updated)?;
-        clear_staged(staging_dir, file.clone())?;
+        clear_staged(&staging_dir, &file)?;
         return Ok(PushResult {
             status: "applied".into(),
             file,
@@ -793,7 +791,7 @@ pub async fn push_playlist(
                 .to_string()
         });
     let file = write_playlist(&data_dir, &file, &updated)?;
-    clear_staged(staging_dir, file.clone())?;
+    clear_staged(&staging_dir, &file)?;
     Ok(PushResult {
         status: "applied".into(),
         file,
@@ -845,7 +843,7 @@ pub async fn refresh_playlist(
     data_dir: PathBuf,
     file: String,
 ) -> Result<PlaylistAt, String> {
-    let pf = read_local(data_dir.clone(), file.clone())?;
+    let pf = read_local(&data_dir, &file)?;
     // A locally-created playlist has no Spotify id, so there is no remote copy to re-pull.
     // Every sibling of this function (follow, delete, push, sync-status) already says so;
     // without the guard this one alone asked Spotify for `/playlists/` and reported whatever
@@ -927,7 +925,7 @@ mod tests {
         assert!(sidecar.contains("snap1") && sidecar.contains("cover.jpg"));
 
         // read_local hydrates them straight back from the sidecar.
-        let pf = read_local(dir.clone(), "road.json".into()).unwrap();
+        let pf = read_local(&dir, "road.json").unwrap();
         assert_eq!(pf.snapshot_id, "snap1");
         assert_eq!(pf.last_synced, "2026-01-01T00:00:00Z");
         assert_eq!(pf.cover_url.as_deref(), Some("https://img/cover.jpg"));
@@ -946,7 +944,7 @@ mod tests {
             },
         )
         .unwrap();
-        let after = read_local(dir.clone(), "road.json".into()).unwrap();
+        let after = read_local(&dir, "road.json").unwrap();
         assert_eq!(after.snapshot_id, "snap2");
         let raw2 = std::fs::read_to_string(dir.join("playlists").join("road.json")).unwrap();
         assert_eq!(
