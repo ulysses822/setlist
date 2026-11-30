@@ -99,7 +99,7 @@ pub(crate) fn write_atomic(path: &std::path::Path, contents: &str) -> Result<(),
     std::fs::rename(&tmp, path).map_err(err)
 }
 
-// --- Sync-metadata sidecar (cache/sync-meta.json) ---------------------------
+// Sync-metadata sidecar (cache/sync-meta.json)
 
 fn sync_meta_path(data_dir: &Path) -> PathBuf {
     data_dir.join("cache").join("sync-meta.json")
@@ -229,7 +229,6 @@ pub(crate) fn existing_filenames(
     Ok(set)
 }
 
-/// Find the existing local filename whose playlist has the given Spotify id, if any.
 pub(crate) fn existing_file_for(
     dir: &std::path::Path,
     spotify_id: &str,
@@ -392,7 +391,6 @@ pub struct LocalPlaylist {
     pub snapshot_id: String,
     /// True if there are staged (saved-but-unpushed) edits for this playlist.
     pub modified: bool,
-    /// True if the user archived this playlist in Setlist.
     pub archived: bool,
     /// True if the user pinned this playlist (sorted to the top of the list).
     pub pinned: bool,
@@ -444,15 +442,15 @@ fn staged_path(staging_dir: &Path, file: &str) -> Result<PathBuf, String> {
     Ok(staging_dir.join(safe_name(file)?))
 }
 
-pub fn list_local(data_dir: PathBuf, staging_dir: PathBuf) -> Result<Vec<LocalPlaylist>, String> {
+pub fn list_local(data_dir: &Path, staging_dir: &Path) -> Result<Vec<LocalPlaylist>, String> {
     let dir = data_dir.join("playlists");
     if !dir.exists() {
         return Ok(Vec::new());
     }
-    let archived = load_archived(&data_dir);
-    let pinned = load_pinned(&data_dir);
+    let archived = load_archived(data_dir);
+    let pinned = load_pinned(data_dir);
     // snapshot_id lives in the sidecar, not in the cached parse; load that store once here.
-    let meta_store = load_sync_meta(&data_dir);
+    let meta_store = load_sync_meta(data_dir);
     let mut out = Vec::new();
     for entry in std::fs::read_dir(&dir).map_err(err)? {
         let path = entry.map_err(err)?.path();
@@ -471,7 +469,7 @@ pub fn list_local(data_dir: PathBuf, staging_dir: PathBuf) -> Result<Vec<LocalPl
         // the canonical JSON showed the pre-edit values next to a "modified" dot — which
         // reads as the edit having silently failed. A staged file that won't parse still
         // counts as modified; only the display falls back to the canonical values.
-        let staged_file = staged_path(&staging_dir, &file).ok().filter(|p| p.exists());
+        let staged_file = staged_path(staging_dir, &file).ok().filter(|p| p.exists());
         let modified = staged_file.is_some();
         let staged = staged_file
             .and_then(|p| std::fs::read_to_string(p).ok())
@@ -514,15 +512,12 @@ pub struct NamedPlaylist {
 /// Every (non-archived) local playlist with its *effective* track list — staged edits if
 /// present, else the canonical mirror. Powers the cleanup/lint scan, which should reflect
 /// what you'd push, not just what's on Spotify.
-pub fn read_all_local(
-    data_dir: PathBuf,
-    staging_dir: PathBuf,
-) -> Result<Vec<NamedPlaylist>, String> {
+pub fn read_all_local(data_dir: &Path, staging_dir: &Path) -> Result<Vec<NamedPlaylist>, String> {
     let dir = data_dir.join("playlists");
     if !dir.exists() {
         return Ok(Vec::new());
     }
-    let archived = load_archived(&data_dir);
+    let archived = load_archived(data_dir);
     let mut out = Vec::new();
     for entry in std::fs::read_dir(&dir).map_err(err)? {
         let path = entry.map_err(err)?.path();
@@ -539,7 +534,7 @@ pub fn read_all_local(
         if archived.contains(&file) {
             continue; // archived playlists are out of the active set to keep clean
         }
-        let (name, tracks) = match get_staged(staging_dir.clone(), file.clone())? {
+        let (name, tracks) = match get_staged(staging_dir, &file)? {
             Some(s) => (s.name.unwrap_or_else(|| pf.name.clone()), s.tracks),
             None => (pf.name.clone(), pf.tracks.clone()),
         };
@@ -554,8 +549,8 @@ pub fn read_all_local(
 /// sidebar's "this song is also in…" marks. Cheap after the first call: playlist parsing
 /// goes through the mtime-validated read cache.
 pub fn playlists_containing(
-    data_dir: PathBuf,
-    staging_dir: PathBuf,
+    data_dir: &Path,
+    staging_dir: &Path,
     track_ids: Vec<String>,
 ) -> Result<Vec<String>, String> {
     let wanted: Vec<String> = track_ids
@@ -576,10 +571,10 @@ pub fn playlists_containing(
         .collect())
 }
 
-pub fn read_local(data_dir: PathBuf, file: String) -> Result<PlaylistFile, String> {
-    let raw = std::fs::read_to_string(playlist_path(&data_dir, &file)?).map_err(err)?;
+pub fn read_local(data_dir: &Path, file: &str) -> Result<PlaylistFile, String> {
+    let raw = std::fs::read_to_string(playlist_path(data_dir, file)?).map_err(err)?;
     let mut pf: PlaylistFile = serde_json::from_str(&raw).map_err(err)?;
-    hydrate_sync_meta(&data_dir, &mut pf);
+    hydrate_sync_meta(data_dir, &mut pf);
     Ok(pf)
 }
 
@@ -598,14 +593,14 @@ pub struct StagedEdit {
 /// Cache an edited track list (and optional name/description overrides) as a staged change
 /// — does not touch the canonical JSON or Spotify.
 pub fn stage_local(
-    staging_dir: PathBuf,
-    file: String,
+    staging_dir: &Path,
+    file: &str,
     name: Option<String>,
     description: Option<String>,
     tracks: Vec<TrackEntry>,
 ) -> Result<(), String> {
-    std::fs::create_dir_all(&staging_dir).map_err(err)?;
-    let path = staged_path(&staging_dir, &file)?;
+    std::fs::create_dir_all(staging_dir).map_err(err)?;
+    let path = staged_path(staging_dir, file)?;
     let edit = StagedEdit {
         name,
         description,
@@ -626,9 +621,8 @@ fn parse_staged(raw: &str) -> Result<StagedEdit, serde_json::Error> {
     })
 }
 
-/// Return staged edits for a playlist, if any.
-pub fn get_staged(staging_dir: PathBuf, file: String) -> Result<Option<StagedEdit>, String> {
-    let path = staged_path(&staging_dir, &file)?;
+pub fn get_staged(staging_dir: &Path, file: &str) -> Result<Option<StagedEdit>, String> {
+    let path = staged_path(staging_dir, file)?;
     if !path.exists() {
         return Ok(None);
     }
@@ -636,16 +630,15 @@ pub fn get_staged(staging_dir: PathBuf, file: String) -> Result<Option<StagedEdi
     Ok(Some(parse_staged(&raw).map_err(err)?))
 }
 
-/// Drop any staged edits for a playlist.
-pub fn clear_staged(staging_dir: PathBuf, file: String) -> Result<(), String> {
-    let path = staged_path(&staging_dir, &file)?;
+pub fn clear_staged(staging_dir: &Path, file: &str) -> Result<(), String> {
+    let path = staged_path(staging_dir, file)?;
     if path.exists() {
         std::fs::remove_file(path).map_err(err)?;
     }
     Ok(())
 }
 
-// --- Archive (local curation; the Spotify-side unfollow is a separate action) ---
+// Archive (local curation; the Spotify-side unfollow is a separate action)
 
 /// Per-playlist mood goals, keyed by playlist file name.
 ///
@@ -709,18 +702,18 @@ fn save_archived(data_dir: &Path, set: &std::collections::HashSet<String>) -> Re
     )
 }
 
-pub fn set_archived(data_dir: PathBuf, file: String, archived: bool) -> Result<(), String> {
-    let name = safe_name(&file)?;
-    let mut set = load_archived(&data_dir);
+pub fn set_archived(data_dir: &Path, file: &str, archived: bool) -> Result<(), String> {
+    let name = safe_name(file)?;
+    let mut set = load_archived(data_dir);
     if archived {
         set.insert(name);
     } else {
         set.remove(&name);
     }
-    save_archived(&data_dir, &set)
+    save_archived(data_dir, &set)
 }
 
-// --- Pin (local curation; sorts pinned playlists to the top of the list) ---
+// Pin (local curation; sorts pinned playlists to the top of the list)
 
 pub fn load_pinned(data_dir: &Path) -> std::collections::HashSet<String> {
     std::fs::read_to_string(data_dir.join("pinned.json"))
@@ -739,24 +732,24 @@ fn save_pinned(data_dir: &Path, set: &std::collections::HashSet<String>) -> Resu
     )
 }
 
-pub fn set_pinned(data_dir: PathBuf, file: String, pinned: bool) -> Result<(), String> {
-    let name = safe_name(&file)?;
-    let mut set = load_pinned(&data_dir);
+pub fn set_pinned(data_dir: &Path, file: &str, pinned: bool) -> Result<(), String> {
+    let name = safe_name(file)?;
+    let mut set = load_pinned(data_dir);
     if pinned {
         set.insert(name);
     } else {
         set.remove(&name);
     }
-    save_pinned(&data_dir, &set)
+    save_pinned(data_dir, &set)
 }
 
 /// Create a new empty playlist **locally only** — no Spotify call, so it works offline or
 /// while rate-limited. It has an empty `spotify_id` to mark it as "not on Spotify yet";
 /// the first push creates it on Spotify and fills in the real id.
 pub fn create_local(
-    data_dir: PathBuf,
-    name: String,
-    description: String,
+    data_dir: &Path,
+    name: &str,
+    description: &str,
 ) -> Result<LocalPlaylist, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -777,7 +770,7 @@ pub fn create_local(
         cover_url: None,
         tracks: Vec::new(),
     };
-    filename = write_playlist(&data_dir, &filename, &model)?;
+    filename = write_playlist(data_dir, &filename, &model)?;
 
     Ok(LocalPlaylist {
         file: filename,
@@ -793,7 +786,7 @@ pub fn create_local(
 
 /// Search across all locally-stored playlists for tracks matching a query
 /// (title or artist). Lets you find which playlists already contain a song.
-pub fn search_local(data_dir: PathBuf, query: String) -> Result<Vec<LocalTrackHit>, String> {
+pub fn search_local(data_dir: &Path, query: &str) -> Result<Vec<LocalTrackHit>, String> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Ok(Vec::new());
@@ -942,22 +935,22 @@ mod tests {
         .unwrap();
 
         // Before Save there is nothing staged: the canonical values stand.
-        let listed = list_local(data_dir.clone(), staging_dir.clone()).unwrap();
+        let listed = list_local(&data_dir, &staging_dir).unwrap();
         assert_eq!(listed[0].name, "Jogging Music");
         assert_eq!(listed[0].track_count, 0);
         assert!(!listed[0].modified);
 
         // Save stages a rename and two tracks without touching the canonical JSON.
         stage_local(
-            staging_dir.clone(),
-            "jog.json".into(),
+            &staging_dir,
+            "jog.json",
             Some("Favourite Beats".into()),
             None,
             vec![track("a"), track("b")],
         )
         .unwrap();
 
-        let listed = list_local(data_dir.clone(), staging_dir.clone()).unwrap();
+        let listed = list_local(&data_dir, &staging_dir).unwrap();
         assert_eq!(listed[0].name, "Favourite Beats");
         assert_eq!(listed[0].track_count, 2);
         assert!(listed[0].modified);
@@ -985,15 +978,15 @@ mod tests {
         )
         .unwrap();
         stage_local(
-            staging_dir.clone(),
-            "road.json".into(),
+            &staging_dir,
+            "road.json",
             None, // tracks edited, title untouched
             None,
             vec![track("a"), track("b"), track("c")],
         )
         .unwrap();
 
-        let listed = list_local(data_dir, staging_dir).unwrap();
+        let listed = list_local(&data_dir, &staging_dir).unwrap();
         assert_eq!(listed[0].name, "Road Trip");
         assert_eq!(listed[0].track_count, 3);
     }
@@ -1017,7 +1010,7 @@ mod tests {
         .unwrap();
         std::fs::write(staging_dir.join("mix.json"), "{ not json").unwrap();
 
-        let listed = list_local(data_dir, staging_dir).unwrap();
+        let listed = list_local(&data_dir, &staging_dir).unwrap();
         assert!(
             listed[0].modified,
             "the dot must survive a staged file we can't read"
@@ -1036,16 +1029,9 @@ mod tests {
         )
         .unwrap();
 
-        stage_local(
-            staging_dir.clone(),
-            "jog.json".into(),
-            None,
-            None,
-            vec![track("a")],
-        )
-        .unwrap();
-        set_archived(data_dir.clone(), "jog.json".into(), true).unwrap();
-        set_pinned(data_dir.clone(), "jog.json".into(), true).unwrap();
+        stage_local(&staging_dir, "jog.json", None, None, vec![track("a")]).unwrap();
+        set_archived(&data_dir, "jog.json", true).unwrap();
+        set_pinned(&data_dir, "jog.json", true).unwrap();
         save_goals(
             &data_dir,
             &serde_json::json!({ "jog.json": { "valence": 0.8 } }),

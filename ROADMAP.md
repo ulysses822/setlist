@@ -11,11 +11,6 @@ Issues get read. Bugs are likely to get looked at; feature requests, no promises
 Not commitments — just what's been thought through, in case that helps you decide whether to
 fork or file something.
 
-**Importing your Spotify listening history.** The stale-track view only knows what the logger
-has recorded since you installed it. Spotify will give you your extended streaming history on
-request — every play back to the day you made the account — and reading those files into the
-same log would fill the view immediately. No extra permissions, nothing asked of the API.
-
 **Playlists built from a rule.** A mood goal describes what a playlist should sound like and
 flags the tracks that miss it; letting it *choose* tracks is the obvious inversion. It would
 arrive as a staged draft you review, not a playlist that rewrites itself.

@@ -64,10 +64,6 @@ struct TokenResponse {
     scope: Option<String>,
 }
 
-// ---------------------------------------------------------------------------
-// PKCE helpers
-// ---------------------------------------------------------------------------
-
 fn random_string(len: usize) -> String {
     const CHARSET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
     let mut rng = rand::thread_rng();
@@ -80,10 +76,6 @@ fn code_challenge(verifier: &str) -> String {
     let digest = Sha256::digest(verifier.as_bytes());
     URL_SAFE_NO_PAD.encode(digest)
 }
-
-// ---------------------------------------------------------------------------
-// Keychain (refresh token) helpers
-// ---------------------------------------------------------------------------
 
 // Windows-only, enforced here rather than left to surface at runtime. With no backend
 // feature compiled in, keyring v3 doesn't error -- it swaps in an in-memory mock, so login
@@ -127,9 +119,7 @@ pub fn logout() -> Result<(), String> {
     delete_refresh_token(KEYRING_USER_STREAMING)
 }
 
-// ---------------------------------------------------------------------------
 // Loopback redirect catcher (blocking; run via spawn_blocking)
-// ---------------------------------------------------------------------------
 
 fn wait_for_code(server: &tiny_http::Server, expected_state: &str) -> Result<String, String> {
     // Bound the wait: an abandoned login (browser tab closed without authorizing) must not
@@ -151,9 +141,10 @@ fn wait_for_code(server: &tiny_http::Server, expected_state: &str) -> Result<Str
             Err(e) => return Err(format!("Loopback server error: {e}")),
         };
         let url = request.url().to_string(); // e.g. "/callback?code=...&state=..."
-                                             // Answer only on the registered redirect path, carrying a query. Everything else on
-                                             // this port — a browser's /favicon.ico, a drive-by page probing localhost — gets the
-                                             // neutral holding page and is ignored, without disturbing the login in progress.
+
+        // Answer only on the registered redirect path, carrying a query. Everything else on this
+        // port — a browser's /favicon.ico, a drive-by page probing localhost — gets the neutral
+        // holding page and is ignored, without disturbing the login in progress.
         let Some(query) = url
             .split_once('?')
             .filter(|(path, _)| *path == REDIRECT_PATH)
@@ -225,10 +216,6 @@ async fn authorize_via_browser(auth_url: String, csrf: String) -> Result<String,
 
     catcher.await.map_err(err)?
 }
-
-// ---------------------------------------------------------------------------
-// Token acquisition / refresh
-// ---------------------------------------------------------------------------
 
 async fn store_access(state: &AppState, token: &TokenResponse) {
     let expires_at = Instant::now() + Duration::from_secs(token.expires_in.saturating_sub(60));
@@ -460,10 +447,6 @@ async fn pkce_grant(
         .map_err(err)
 }
 
-// ---------------------------------------------------------------------------
-// Public: login
-// ---------------------------------------------------------------------------
-
 pub async fn login(state: &AppState, client_id: String) -> Result<Profile, String> {
     let token = pkce_grant(state, &client_id, SCOPES).await?;
 
@@ -518,10 +501,6 @@ async fn get_profile(state: &AppState, client_id: &str) -> Result<Profile, Strin
         streaming_error: None,
     })
 }
-
-// ---------------------------------------------------------------------------
-// Public: history-logger token (for the GitHub Actions poller)
-// ---------------------------------------------------------------------------
 
 /// Mint a refresh token for the GitHub Actions history poller: a separate authorization
 /// carrying ONLY `user-read-recently-played`, independent of the app's own login (its own

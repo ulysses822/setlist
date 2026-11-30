@@ -83,7 +83,6 @@ pub async fn player_transfer(
     Ok(())
 }
 
-/// A Spotify Connect device the user can route playback to.
 #[derive(Serialize)]
 pub struct DeviceInfo {
     pub id: String,
@@ -111,7 +110,6 @@ struct DeviceObj {
     is_active: bool,
 }
 
-/// List the user's available Spotify Connect devices.
 pub async fn player_devices(
     state: &AppState,
     client_id: String,

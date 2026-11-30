@@ -71,19 +71,16 @@ pub(crate) fn playlist_url(id: &str) -> Result<String, String> {
     Ok(format!("{API}/playlists/{id}"))
 }
 
-// ---------------------------------------------------------------------------
-// Shared state
-// ---------------------------------------------------------------------------
-
 // Spotify's Web API rate limit is a rolling ~30s window (undisclosed size). We pace our own
 // requests to a steady rate to avoid bursting past it, and when a 429 does come back we honor
 // its Retry-After and record a cooldown so the UI can block further calls (which would only
 // extend the wait) and show a countdown.
 const MIN_REQUEST_INTERVAL: Duration = Duration::from_millis(150);
-const AUTO_RETRY_CAP_SECS: u64 = 8; // auto-wait+retry only for short cooldowns
-                                    // When a 429 has no parseable Retry-After (the header may legally be an HTTP-date), assume
-                                    // a cooldown *above* the auto-retry cap: retrying while genuinely limited only extends the
-                                    // block, so fail safe toward waiting.
+// Auto-wait+retry only for short cooldowns.
+const AUTO_RETRY_CAP_SECS: u64 = 8;
+// When a 429 has no parseable Retry-After (the header may legally be an HTTP-date), assume a
+// cooldown *above* the auto-retry cap: retrying while genuinely limited only extends the block,
+// so fail safe toward waiting.
 const RETRY_AFTER_FALLBACK_SECS: u64 = 30;
 const MAX_ATTEMPTS: u32 = 3;
 
@@ -251,10 +248,6 @@ pub(crate) struct CachedToken {
     pub(crate) expires_at: Instant,
 }
 
-// ---------------------------------------------------------------------------
-// Public DTOs (returned to the frontend)
-// ---------------------------------------------------------------------------
-
 #[derive(Serialize)]
 pub struct Profile {
     pub id: String,
@@ -277,9 +270,7 @@ pub struct PlaylistSummary {
     pub error: Option<String>,
 }
 
-// ---------------------------------------------------------------------------
 // Spotify API response shapes (only the fields we use)
-// ---------------------------------------------------------------------------
 
 #[derive(Deserialize)]
 pub(crate) struct ProfileResp {
@@ -398,22 +389,16 @@ pub(crate) struct ExternalIds {
     pub(crate) isrc: Option<String>,
 }
 
-// ---------------------------------------------------------------------------
-// Error helper
-// ---------------------------------------------------------------------------
-
 pub(crate) fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
-// ---------------------------------------------------------------------------
 // Shared fetch helpers
 //
 // All three mint their own bearer token via `ensure_token` (cached, so this is cheap) and
 // share the same 401 recovery: a 401 despite a locally-unexpired token means Spotify
 // invalidated it server-side, so drop the cache and re-mint once from the refresh token.
 // That also covers a token that expires mid-flow (e.g. a bulk pull outliving the ~1h TTL).
-// ---------------------------------------------------------------------------
 
 // Ceiling on pages followed per paginated listing — insurance against a malformed
 // self-referencing `next` link looping forever. Far above any real library: 200 pages is
@@ -551,14 +536,12 @@ pub(crate) async fn capture_get_retry(
     Err(rate_limit_msg(state.cooldown_secs()))
 }
 
-// ---------------------------------------------------------------------------
 // Pre-flight: does this app actually have playlist WRITE access?
 //
 // Spotify's docs don't settle whether a Development-Mode app may mutate playlists or
 // whether that requires Extended Quota Mode, so the only reliable answer is to try it.
 // This probe creates a throwaway playlist, adds then removes a track, and unfollows it —
 // touching no existing playlist — and reports the HTTP result of each step.
-// ---------------------------------------------------------------------------
 
 #[derive(Serialize)]
 pub struct ProbeStep {
@@ -683,10 +666,6 @@ pub async fn probe_write(state: &AppState, client_id: String) -> Result<Vec<Prob
     Ok(steps)
 }
 
-// ---------------------------------------------------------------------------
-// Library-level operations (search, follow/unfollow/delete, replacement lookup)
-// ---------------------------------------------------------------------------
-
 #[derive(Serialize)]
 pub struct SearchResult {
     pub id: String,
@@ -732,7 +711,7 @@ pub async fn unfollow_archived(
         failed: Vec::new(),
     };
     for file in load_archived(&data_dir) {
-        let Ok(pf) = read_local(data_dir.clone(), file) else {
+        let Ok(pf) = read_local(&data_dir, &file) else {
             continue;
         };
         // Locally-created, never-pushed playlists have no Spotify id — nothing to unfollow
@@ -767,14 +746,13 @@ pub async fn unfollow_archived(
     Ok(report)
 }
 
-/// Re-follow a playlist (re-adds it to your Spotify library).
 pub async fn follow_playlist(
     state: &AppState,
     client_id: String,
     data_dir: PathBuf,
     file: String,
 ) -> Result<(), String> {
-    let pf = read_local(data_dir, file)?;
+    let pf = read_local(&data_dir, &file)?;
     if pf.spotify_id.is_empty() {
         return Err("This playlist isn't on Spotify yet — push it first.".into());
     }
@@ -802,7 +780,7 @@ pub async fn delete_playlist(
     staging_dir: PathBuf,
     file: String,
 ) -> Result<(), String> {
-    let pf = read_local(data_dir.clone(), file.clone())?;
+    let pf = read_local(&data_dir, &file)?;
     // A locally-created playlist that was never pushed has an empty spotify_id; there's
     // nothing to unfollow on Spotify, so skip the API call and just drop the local copy.
     if !pf.spotify_id.is_empty() {
@@ -827,9 +805,9 @@ pub async fn delete_playlist(
             std::fs::remove_file(path).map_err(err)?;
         }
     }
-    clear_staged(staging_dir, file.clone())?;
-    set_archived(data_dir.clone(), file.clone(), false)?;
-    set_pinned(data_dir, file, false)?;
+    clear_staged(&staging_dir, &file)?;
+    set_archived(&data_dir, &file, false)?;
+    set_pinned(&data_dir, &file, false)?;
     Ok(())
 }
 
@@ -1098,7 +1076,7 @@ pub async fn track_entry(
     Ok(entry_from(track))
 }
 
-// --- Drop-in replacement search for unavailable (greyed-out) tracks ---------------------
+// Drop-in replacement search for unavailable (greyed-out) tracks
 
 /// Normalize text for loose comparison: lowercase, alphanumerics only, single-spaced.
 fn norm_text(s: &str) -> String {
