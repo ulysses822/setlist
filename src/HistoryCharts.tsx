@@ -19,13 +19,14 @@
 
 import AddToPlaylist from "./AddToPlaylist";
 import RowPlayButton from "./RowPlayButton";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { api, type TopTrack } from "./api";
 import {
   type DayBucket,
   heatStep,
   monthLabel,
   profile,
+  type Profile,
   type Selection,
   selectedDays,
   timeline,
@@ -60,6 +61,97 @@ function grainNote(grain: Timeline["grain"]): string {
   if (grain === "week") return "one bar per week · click a bar to open its month";
   return "one bar per day";
 }
+
+/**
+ * The two charts, split out of the body and memoised on what they are drawn from.
+ *
+ * The top-tracks rollup is fetched per selection and lands well after the charts do — 16.6ms
+ * in the app's own profiler on one real log. `setTop` re-renders this component, and without
+ * the split that second pass re-reconciled every timeline column and all 168 profile cells to
+ * fill in a list of eight rows, which is the gap you could see between clicking Charts and
+ * the view settling. `tl` and `prof` come straight from the useMemos below, so their identity
+ * only changes when the selection does and these skip the rollup's render entirely.
+ *
+ * This is the same separation the fetch already assumed: a failed rollup was always meant to
+ * cost the list and not the charts above it.
+ */
+const TimelineBars = memo(function TimelineBars({
+  tl,
+  onSelect,
+}: {
+  tl: Timeline;
+  onSelect: (sel: Selection) => void;
+}) {
+  return (
+    <div className="tl">
+      {tl.bars.map((b) => {
+        const tip = `${b.label} · ${b.value === 0 ? "no plays" : `${b.value} plays`}`;
+        // A zero column is drawn as a flat rule rather than a 2px bar, so a day off
+        // reads as a gap instead of as "one or two".
+        const style = { height: b.value === 0 ? "2px" : `${Math.max(3, (b.value / tl.scale) * 100)}%` };
+        return (
+          <div className="tl-col" key={b.key}>
+            <div className="tl-track">
+              {b.into ? (
+                <button
+                  className={`tl-bar ${b.value === 0 ? "zero" : ""}`}
+                  style={style}
+                  title={tip}
+                  aria-label={tip}
+                  onClick={() => onSelect(b.into as Selection)}
+                />
+              ) : (
+                <div className={`tl-bar flat ${b.value === 0 ? "zero" : ""}`} style={style} title={tip} />
+              )}
+            </div>
+            <span className="tl-tick">{b.tick}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
+const ProfileGrid = memo(function ProfileGrid({
+  prof,
+  averaged,
+}: {
+  prof: Profile;
+  averaged: boolean;
+}) {
+  return (
+            <div className="hm">
+              {prof.grid.map((row, dow) => (
+                <div className="hm-row" key={dow}>
+                  <span className="hm-day">{weekdayName(dow)}</span>
+                  {row.map((v, h) => {
+                    const step = heatStep(v, prof.max);
+                    const shown =
+                      v <= 0
+                        ? "no plays"
+                        : averaged
+                          ? `${v.toFixed(1)} plays on average`
+                          : `${v} ${v === 1 ? "play" : "plays"}`;
+                    return (
+                      <i
+                        key={h}
+                        className={`hm-cell ${step === 0 ? "zero" : ""}`}
+                        style={step === 0 ? undefined : { background: `var(--heat-${step})` }}
+                        title={`${weekdayName(dow)} ${String(h).padStart(2, "0")}:00 — ${shown}`}
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+              <div className="hm-row hm-axis">
+                <span />
+                {Array.from({ length: 24 }, (_, h) => (
+                  <span key={h}>{h % 6 === 0 ? String(h).padStart(2, "0") : ""}</span>
+                ))}
+              </div>
+            </div>
+  );
+});
 
 export default function HistoryCharts({ days, sel, onSelect }: Props) {
   const player = useNowPlaying();
@@ -170,36 +262,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
                 : grainNote(tl.grain)}
             </span>
           </div>
-          <div className="tl">
-            {tl.bars.map((b) => {
-              const tip = `${b.label} · ${b.value === 0 ? "no plays" : `${b.value} plays`}`;
-              // A zero column is drawn as a flat rule rather than a 2px bar, so a day off
-              // reads as a gap instead of as "one or two".
-              const style = { height: b.value === 0 ? "2px" : `${Math.max(3, (b.value / tl.scale) * 100)}%` };
-              return (
-                <div className="tl-col" key={b.key}>
-                  <div className="tl-track">
-                    {b.into ? (
-                      <button
-                        className={`tl-bar ${b.value === 0 ? "zero" : ""}`}
-                        style={style}
-                        title={tip}
-                        aria-label={tip}
-                        onClick={() => onSelect(b.into as Selection)}
-                      />
-                    ) : (
-                      <div
-                        className={`tl-bar flat ${b.value === 0 ? "zero" : ""}`}
-                        style={style}
-                        title={tip}
-                      />
-                    )}
-                  </div>
-                  <span className="tl-tick">{b.tick}</span>
-                </div>
-              );
-            })}
-          </div>
+          <TimelineBars tl={tl} onSelect={onSelect} />
 
           <div className="chart-head">
             <h3>{averaged ? "A typical week" : "That week, hour by hour"}</h3>
@@ -209,36 +272,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
                 : "the plays themselves, not an average"}
             </span>
           </div>
-          <div className="hm">
-            {prof.grid.map((row, dow) => (
-              <div className="hm-row" key={dow}>
-                <span className="hm-day">{weekdayName(dow)}</span>
-                {row.map((v, h) => {
-                  const step = heatStep(v, prof.max);
-                  const shown =
-                    v <= 0
-                      ? "no plays"
-                      : averaged
-                        ? `${v.toFixed(1)} plays on average`
-                        : `${v} ${v === 1 ? "play" : "plays"}`;
-                  return (
-                    <i
-                      key={h}
-                      className={`hm-cell ${step === 0 ? "zero" : ""}`}
-                      style={step === 0 ? undefined : { background: `var(--heat-${step})` }}
-                      title={`${weekdayName(dow)} ${String(h).padStart(2, "0")}:00 — ${shown}`}
-                    />
-                  );
-                })}
-              </div>
-            ))}
-            <div className="hm-row hm-axis">
-              <span />
-              {Array.from({ length: 24 }, (_, h) => (
-                <span key={h}>{h % 6 === 0 ? String(h).padStart(2, "0") : ""}</span>
-              ))}
-            </div>
-          </div>
+          <ProfileGrid prof={prof} averaged={averaged} />
           <div className="heat-scale">
             <span>fewer</span>
             {[1, 2, 3, 4, 5].map((n) => (
