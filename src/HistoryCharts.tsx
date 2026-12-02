@@ -166,7 +166,11 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
   // effect on two strings stops it re-running when the same selection is recomputed.
   const from = picked.length > 0 ? picked[0].iso : "";
   const to = picked.length > 0 ? picked[picked.length - 1].iso : "";
-  const [top, setTop] = useState<TopTrack[]>([]);
+  /** null until the rollup answers. `[]` is a real answer — it means nothing ranked here —
+   *  and the two were the same value before, so the empty-state copy was shown for the
+   *  length of every fetch and then replaced by the rows. That flash is what reading the
+   *  charts felt like stuttering: the frame was never slow, it just painted twice. */
+  const [top, setTop] = useState<TopTrack[] | null>(null);
   /** Narrow the rollup to songs no playlist holds. The point of the list at that setting is
    *  the shortlist an imported log otherwise buries: a decade of unplaylisted plays is tens
    *  of thousands of rows in no useful order, and the one played forty times is the keeper. */
@@ -180,6 +184,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
       setTop([]);
       return;
     }
+    setTop(null);
     let dropped = false;
     api
       .historyTop(from, to, outsideOnly, TOP_N)
@@ -196,7 +201,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
   }, [from, to, outsideOnly]);
 
   const plays = picked.reduce((a, d) => a + d.total, 0);
-  const topMax = top.length > 0 ? top[0].count : 1;
+  const topMax = top && top.length > 0 ? top[0].count : 1;
 
   if (days.length === 0) {
     return (
@@ -311,7 +316,15 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
             </p>
           )}
 
-          {top.length === 0 ? (
+          {top === null ? (
+            // Holds the list's own height, so the rows land in the space already reserved
+            // for them rather than growing the card out from under the charts.
+            <ol className="top-list" aria-busy="true">
+              {Array.from({ length: TOP_N }, (_, i) => (
+                <li className="top-row top-row-pending" key={i} />
+              ))}
+            </ol>
+          ) : top.length === 0 ? (
             <p className="hint pad">
               {outsideOnly
                 ? `Everything you played in ${title(sel).toLowerCase()} is in a playlist.`

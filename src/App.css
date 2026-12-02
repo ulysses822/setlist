@@ -579,6 +579,21 @@ body {
   white-space: nowrap;
 }
 
+/* The row the list holds while the rollup is in flight. Same height as a real one, so the
+   songs land in space already reserved rather than growing the card once they arrive —
+   before this, the list rendered its "nothing here" line for the length of every fetch and
+   then replaced it, which read as a flash under the charts. Empty rather than a shimmer:
+   the wait is usually one or two frames, and something animating in that window is more
+   distracting than the gap it covers. */
+.top-row-pending {
+  /* 29px measured against this stylesheet: 14px line box, 5px padding either side, and the
+     1px bottom border a real row carries. Guessing it cost 1px a row, which is 8px of growth
+     under the charts — the whole point is that nothing moves. */
+  height: 29px;
+  padding: 5px 4px;
+  box-sizing: border-box;
+}
+
 .top-artist {
   color: var(--muted);
 }
