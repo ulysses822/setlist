@@ -386,7 +386,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
                       <span />
                     )}
                     <AddToPlaylist
-                      trackId={t.id}
+                      track={t}
                       disabled={isLocalTrack(t.id)}
                       onDone={(name, added) => {
                         setStaged((s) => new Set(s).add(bareId(t.id)));

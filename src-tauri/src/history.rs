@@ -123,6 +123,9 @@ struct LogLine {
 pub struct Play {
     pub track_id: String,
     pub played_at: String,
+    /// Carried out to the webview so adding this song to a playlist needs nothing from
+    /// Spotify: the code is what a playlist entry is identified by, and the log has it.
+    pub isrc: Option<String>,
     pub title: String,
     pub artists: Vec<String>,
     /// False when no active playlist holds this track. Archived playlists don't count, the
@@ -252,6 +255,8 @@ pub struct HistoryPage {
 pub struct TopTrack {
     /// A raw uri as the log recorded it, so it can go straight to the player.
     pub id: String,
+    /// See `Play::isrc`.
+    pub isrc: Option<String>,
     pub title: String,
     pub artists: Vec<String>,
     pub count: u32,
@@ -380,6 +385,7 @@ fn to_play(p: &RawPlay, library: &Library) -> Play {
     Play {
         track_id: p.track_id.clone(),
         played_at: p.played_at.clone(),
+        isrc: p.isrc.clone(),
         title: p.title.clone(),
         artists: p.artists.clone(),
         in_library: in_library(p, library),
@@ -651,6 +657,7 @@ pub fn top_tracks(
             let p = &plays[g.newest];
             TopTrack {
                 id: play_uri(&p.track_id),
+                isrc: p.isrc.clone(),
                 title: title_of(g.newest).to_string(),
                 artists: p.artists.clone(),
                 count: g.count,

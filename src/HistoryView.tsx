@@ -395,7 +395,12 @@ export default function HistoryView() {
                       <span />
                     )}
                     <AddToPlaylist
-                      trackId={p.track_id}
+                      track={{
+                        id: p.track_id,
+                        isrc: p.isrc,
+                        title: p.title,
+                        artists: p.artists,
+                      }}
                       disabled={isLocalTrack(p.track_id)}
                       onDone={(name, added) => {
                         setStaged((s) => new Set(s).add(bareId(p.track_id)));

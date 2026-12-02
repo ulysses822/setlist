@@ -5,12 +5,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, type LocalPlaylist } from "./api";
-import { addTrackToPlaylist } from "./stageAdd";
+import { addTrackToPlaylist, type AddableTrack } from "./stageAdd";
 import { useRateLimit } from "./rateLimit";
 
 interface Props {
-  /** The uri the log recorded. Resolved to a catalog entry before anything is written. */
-  trackId: string;
+  /** The row's own record of the song. Staged as-is; nothing is read back from Spotify. */
+  track: AddableTrack;
   disabled?: boolean;
   /** Told what happened so the row can drop its "not in a playlist" mark and the view can
    *  say where the song went. `added` is false when the playlist already held it. */
@@ -18,7 +18,7 @@ interface Props {
   onError: (message: string) => void;
 }
 
-export default function AddToPlaylist({ trackId, disabled = false, onDone, onError }: Props) {
+export default function AddToPlaylist({ track, disabled = false, onDone, onError }: Props) {
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<LocalPlaylist[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,7 +70,7 @@ export default function AddToPlaylist({ trackId, disabled = false, onDone, onErr
   async function choose(pl: LocalPlaylist) {
     setBusy(true);
     try {
-      const outcome = await addTrackToPlaylist(pl.file, trackId);
+      const outcome = await addTrackToPlaylist(pl.file, track);
       setOpen(false);
       onDone(pl.name, outcome.added);
     } catch (e) {

@@ -195,6 +195,8 @@ export interface PullOutcome {
 export interface Play {
   track_id: string;
   played_at: string;
+  /** Present once the fill has run. Enough to stage this song without asking Spotify. */
+  isrc: string | null;
   title: string;
   artists: string[];
   /** False when no active playlist holds this track. Archived ones don't count. */
@@ -229,6 +231,7 @@ export interface HistoryPage {
 
 export interface TopTrack {
   id: string; // a raw uri, playable
+  isrc: string | null; // see Play.isrc
   title: string;
   artists: string[];
   count: number;
