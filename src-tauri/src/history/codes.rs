@@ -8,11 +8,18 @@
 //! release from the one a playlist holds. The visible symptom was a song the user had filed
 //! years ago sitting at the top of "not in a playlist".
 //!
-//! The name pair was meant to catch that and cannot here, for a reason specific to the export:
-//! it carries one *album* artist where a playlist entry carries the full *track* artist list,
-//! so anything with a guest on it compares unequal. That is also why this fixes the artists
-//! while it is here. Titles are left alone — they are what you recognise a row by, and the
-//! code makes the name test moot anyway.
+//! The name pair was meant to catch that and cannot here, for a reason specific to the
+//! export: it carries one *album* artist where a playlist entry carries the full *track*
+//! artist list, so anything with a guest on it compares unequal.
+//!
+//! Be clear about what fixing the artists is worth, though, because it is less than it looks.
+//! `in_library` tries the code before the name pair, so for any play this pass has touched
+//! the code has already decided and the fuller artist list is never read — it only decides
+//! where a play's code matches nothing, which in practice means a *playlist* track carrying
+//! no code of its own. The artists are written mainly because they are what the log rows and
+//! the top-track list show you, and one album artist where a song has four reads as wrong.
+//! Titles are left alone: they are what you recognise a row by, and the code settles the
+//! match regardless.
 //!
 //! This is the second writer of history/plays.jsonl and inherits every rule the first one
 //! documents. Order is kept trivially, because lines are rewritten where they sit; a line this
@@ -285,9 +292,9 @@ fn fill(log: &str, codes: &HashMap<String, Code>) -> Result<(String, usize), Str
                 };
                 p.isrc = Some(code.isrc.clone());
                 // Only when there is something better to say. The export gives one album
-                // artist where a playlist gives the full track list, which is the asymmetry
-                // worth fixing — but an early poller line with no artists at all must not
-                // overwrite a thin list with an empty one.
+                // artist where a play of the same song should read with all of them — but an
+                // early poller line with no artists at all must not overwrite a thin list
+                // with an empty one. See the module docs for why this is mostly cosmetic.
                 if !code.artists.is_empty() {
                     p.artists = code.artists.clone();
                 }

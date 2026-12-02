@@ -298,14 +298,17 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
         <code className="secret-name">Fill in missing track details</code>
         <span className="secret-help">
           Spotify&apos;s export leaves out the code that identifies a recording, and all but
-          one artist name. Without them the History tab can&apos;t tell which plays are already
-          in your playlists, and counts some songs twice. Commit your data repo first.
+          one artist name. Without the code the History tab can&apos;t tell which plays are
+          already in your playlists, and counts some songs twice; the artists only affect what
+          the rows show. Commit your data repo first.
           <details className="more">
             <summary>How it works</summary>
             A code names a recording; a track id only names one release of it. Without the
             code, an imported play matches your playlists only on the exact release you
             happened to play — so a song you filed years ago reads as{" "}
             <em>not in a playlist</em>, and one song splits into two rows in the charts.
+            Artists are nearly cosmetic by comparison: a play is matched on its code first, so
+            the fuller list only decides for a playlist track that has no code of its own.
             <br />
             The details come from your playlists and your log where they can, and from
             Spotify for the rest, which briefly creates a private playlist called{" "}
