@@ -3,7 +3,7 @@
 // A menu per row rather than a select-many toolbar, because the job it serves is reading
 // down the log and picking out the occasional keeper, not processing a batch.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type LocalPlaylist } from "./api";
 import { addTrackToPlaylist } from "./stageAdd";
 import { useRateLimit } from "./rateLimit";
@@ -23,6 +23,26 @@ export default function AddToPlaylist({ trackId, disabled = false, onDone, onErr
   const [lists, setLists] = useState<LocalPlaylist[] | null>(null);
   const [busy, setBusy] = useState(false);
   const { blocked } = useRateLimit();
+  const box = useRef<HTMLSpanElement>(null);
+
+  // Clicking anywhere else closes the menu. Without this the only ways out were picking a
+  // playlist or finding the same small `+` again, so reading on down the log meant carrying
+  // an open menu with you.
+  //
+  // `pointerdown` rather than `click`, for two reasons. The menu should go the moment you
+  // press somewhere else, not when you release, and a press that starts on a playlist and
+  // drifts off before releasing should not count as a click outside. The listener is only
+  // attached while this menu is open, so the other rows' menus cost nothing.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      // The `+` itself is inside the box, so its own handler still does the toggling and
+      // this does not fight it.
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
 
   // Read on each open rather than once: a playlist created in the other tab should be in
   // the list without reloading anything, and this is a local file read.
@@ -61,7 +81,7 @@ export default function AddToPlaylist({ trackId, disabled = false, onDone, onErr
   }
 
   return (
-    <span className="row-add">
+    <span className="row-add" ref={box}>
       <button
         className="lib-play add-btn"
         title={blocked ? "Spotify paused — rate-limited" : "Add to a playlist"}
