@@ -307,6 +307,8 @@ export interface CodeProgress {
   done: number;
   total: number;
   resolved: number;
+  /** Since the first request, for estimating what's left from the rate actually managed. */
+  elapsed_ms: number;
 }
 
 // Aggregated plays for one track (id is the raw uri; re-key with bareId to join playlists).

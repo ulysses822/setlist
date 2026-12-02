@@ -626,6 +626,28 @@ body {
   background: var(--accent);
 }
 
+.fill-progress {
+  margin: 10px 0 0;
+  display: grid;
+  gap: 6px;
+}
+
+/* Same shape as .top-bar, which is the other bar in the app. */
+.fill-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border-soft);
+  overflow: hidden;
+}
+
+.fill-bar i {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
 .top-rank {
   text-align: right;
   color: var(--muted);

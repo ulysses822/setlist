@@ -79,6 +79,10 @@ struct Progress {
     done: usize,
     total: usize,
     resolved: usize,
+    /// Since the first request. The UI divides by `done` for a rate and estimates from
+    /// there, rather than assuming `MIN_REQUEST_INTERVAL` — the pacing is a floor, and a
+    /// cooldown or a slow round trip puts the real figure well above it.
+    elapsed_ms: u64,
 }
 
 /// One line of the log.
@@ -276,6 +280,7 @@ pub async fn run(
         Ok(updated)
     };
 
+    let started = std::time::Instant::now();
     let mut since_flush = 0;
     let mut asked = 0;
     for id in &lookup {
@@ -317,6 +322,7 @@ pub async fn run(
                     done: asked,
                     total: lookup.len(),
                     resolved: report.resolved,
+                    elapsed_ms: started.elapsed().as_millis() as u64,
                 },
             );
         }

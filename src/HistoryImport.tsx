@@ -17,6 +17,18 @@ import { useGit } from "./git";
  * different Spotify surfaces, and the dry run is what tests them before anything is written
  * to the one file in the data folder that can't be regenerated.
  */
+/** How much longer the fill has to run, from the rate it has managed so far. */
+function timeLeft(p: CodeProgress): string {
+  if (p.done === 0) return "estimating…";
+  const secs = Math.round(((p.elapsed_ms / p.done) * (p.total - p.done)) / 1000);
+  if (secs < 90) return "under a minute left";
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `about ${mins} minutes left`;
+  const hours = Math.floor(mins / 60);
+  const rest = mins % 60;
+  return rest === 0 ? `about ${hours}h left` : `about ${hours}h ${rest}m left`;
+}
+
 export default function HistoryImport({ dataDir }: { dataDir: string }) {
   const git = useGit();
   const [dir, setDir] = useState("");
@@ -133,11 +145,13 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
     <section className="card">
       <h2>6 · Backfill history from Spotify</h2>
       <p className="hint">
-        The logger only sees the last 50 tracks each time it runs, and GitHub runs it less
-        often than asked — so busy days lose plays. Spotify keeps your full history: request{" "}
-        <strong>Extended streaming history</strong> in your account privacy settings (untick{" "}
-        <em>Account data</em>, or you'll only get one year), unzip what they email you, and
-        merge it in here. It reaches back to the day you created the account.
+        Your logger misses plays on busy days. Spotify&apos;s own export has all of them, back
+        to the day you created the account.
+      </p>
+      <p className="hint">
+        Request <strong>Extended streaming history</strong> in your Spotify account privacy
+        settings — untick <em>Account data</em>, or you will only get one year. Unzip what they
+        email you, then point this at the folder.
       </p>
 
       <div className="field">
@@ -200,19 +214,15 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
             </li>
             {report.new_inside_covered_range > 0 && !suspect && (
               <li className="hint">
-                {report.new_inside_covered_range.toLocaleString()} of them fall between your
-                log&apos;s first and last play. That is expected — the logger runs a few times
-                a day and reads back only the last 50 tracks, so it misses plays inside its own
-                span. The {report.duplicates.toLocaleString()} it did catch all matched to the
-                second, which is what says these are gaps rather than copies.
+                {report.new_inside_covered_range.toLocaleString()} fall inside dates your log
+                already covers. Normal — these are the gaps between logger runs, not copies.
               </li>
             )}
             {thresholdTooHigh && (
               <li className="secret-warn">
-                Your logger holds short streams at close to the rate it holds full plays, so
-                Spotify is returning plays under 30 seconds and the cut-off is dropping real
-                ones. By length, how many your log holds against how many it does not but
-                could have, over the span it covers:
+                The 30-second cut-off looks wrong for your account: your log holds short
+                streams at nearly the rate it holds full plays. By length, how many your log
+                has against how many it missed:
                 <br />
                 {report.short_logged_by_5s.map((logged, i) => {
                   const missed = report.short_unlogged_in_span_by_5s[i] ?? 0;
@@ -224,37 +234,31 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                   );
                 })}
                 <br />
-                Please open an issue with these numbers. Importing again once the floor is
-                corrected costs nothing — plays already in the log are skipped, so a second
-                run adds only what the first left out.
+                Please open an issue with these numbers. Re-importing later costs nothing —
+                plays already in your log are skipped.
               </li>
             )}
             {!thresholdTooHigh && report.short_already_logged > 0 && (
               <li className="hint">
                 {report.short_already_logged.toLocaleString()} of the streams skipped as too
-                short are in your log anyway. That is expected and not a reason to lower the
-                floor: pausing and resuming a track writes several records for one listen, so
-                a short one can carry the timestamp the logger recorded. The rest of the short
-                streams are overwhelmingly not plays — importing them would add far more
-                noise than history.
+                short are already in your log. Expected — pausing and resuming a track writes
+                several records for one listen.
               </li>
             )}
             {noExactMatches && (
               <li className="secret-warn">
-                None of these matched a logged play exactly, although{" "}
+                None of these matched a logged play exactly, though{" "}
                 {report.new_inside_covered_range.toLocaleString()} fall inside dates your log
-                covers. The two sources are timestamping the same play differently, so
-                importing would add a second copy of everything they share.{" "}
+                covers. Merging would duplicate everything the two sources share.{" "}
                 <strong>Don&apos;t merge</strong> — please open an issue with these numbers.
               </li>
             )}
             {timestampsDrift && !noExactMatches && (
               <li className="secret-warn">
                 {report.near_duplicates.toLocaleString()} land within two minutes of a play you
-                already have, against {report.duplicates.toLocaleString()} that matched exactly.
-                That ratio reads as the two sources disagreeing about when a play happened
-                rather than as coincidence, so some of these may be copies. Commit your data
-                repo first, then check the History tab against a week you remember.
+                already have, against only {report.duplicates.toLocaleString()} exact matches.
+                Some may be duplicates. Commit your data repo first, then check the History tab
+                against a week you remember.
               </li>
             )}
           </ul>
@@ -271,11 +275,9 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
             <div className="secret-step">
               <code className="secret-name">Merge into the log</code>
               <span className="secret-help">
-                Rewrites <code>history/plays.jsonl</code> in date order, keeping every line
-                it already has, and skipping the {report.duplicates.toLocaleString()} it
-                already holds. Commit your data repo first and that commit is the undo —
-                every existing line is carried across unchanged, so reverting the file
-                restores exactly what you had.
+                Adds these to <code>history/plays.jsonl</code> in date order, skipping the{" "}
+                {report.duplicates.toLocaleString()} it already holds. Existing lines are kept
+                exactly as they are. Commit your data repo first — that commit is the undo.
               </span>
               <button
                 className="btn ghost small"
@@ -295,16 +297,14 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
       <div className="secret-step">
         <code className="secret-name">Fill in missing track codes</code>
         <span className="secret-help">
-          An imported play carries no recording code, so it only matches your playlists on the
-          exact release you happened to play — which is why a song you filed years ago can show
-          as <em>not in a playlist</em>, and why one song can rank twice with its plays split.
-          This asks Spotify for the codes, and only for the releases your log can&apos;t already
-          answer from its own lines. Spotify dropped its fifty-at-a-time read in February
-          2026, so it is <strong>one request per track and can run for tens of minutes</strong>
-          {" "}on a long history. It writes as it goes and picks up where it left off, so
-          stopping it costs nothing — close the window or let Spotify&apos;s quota end it, then
-          run it again. It rewrites <code>history/plays.jsonl</code>; commit your data repo
-          first and that commit is the undo.
+          Imported plays have no recording code, so they only match your playlists on the exact
+          release you played. That is why a song you have already filed can show as{" "}
+          <em>not in a playlist</em>, and why one song can appear twice in the charts with its
+          plays split.
+          <br />
+          One Spotify request per track, so this takes <strong>tens of minutes</strong> on a
+          long history. Safe to stop at any point: it saves as it goes and resumes where it
+          left off. Commit your data repo first — that commit is the undo.
         </span>
         <button
           className="btn ghost small"
@@ -316,11 +316,16 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
       </div>
 
       {busy === "codes" && (
-        <p className="status ok">
-          {progress === null
-            ? "Reading your log…"
-            : `Asked about ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()} releases, ${progress.resolved.toLocaleString()} coded. Safe to leave running.`}
-        </p>
+        <div className="fill-progress">
+          <div className="fill-bar">
+            <i style={{ width: `${progress === null ? 0 : (progress.done / Math.max(progress.total, 1)) * 100}%` }} />
+          </div>
+          <span className="hint">
+            {progress === null
+              ? "Reading your log…"
+              : `${progress.done.toLocaleString()} of ${progress.total.toLocaleString()} · ${progress.resolved.toLocaleString()} coded · ${timeLeft(progress)}`}
+          </span>
+        </div>
       )}
 
       {codes && busy === null && (
@@ -335,10 +340,10 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                 `, ${codes.from_log.toLocaleString()} of them from your log itself`}
               .{" "}
               {codes.unresolved > 0 &&
-                `${codes.unresolved.toLocaleString()} had no code to give — gone from the catalogue, or never had one. `}
+                `${codes.unresolved.toLocaleString()} had no code to give. `}
               {codes.stopped === null
                 ? "That is all of them. "
-                : `Stopped with ${codes.remaining.toLocaleString()} to go: ${codes.stopped} Run it again when you can — everything above is already written, so it carries on from here. `}
+                : `Stopped with ${codes.remaining.toLocaleString()} to go: ${codes.stopped} Run it again when you can — it carries on from here. `}
               Commit &amp; push your data repo to keep this.
             </>
           )}
