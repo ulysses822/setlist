@@ -334,8 +334,9 @@ async fn history_fill_codes(
 ) -> Result<history::codes::Report, String> {
     let cfg = config::load(&app)?;
     let data_dir = config::resolve_data_dir(&cfg)?;
+    let staging = config::staging_dir(&data_dir)?;
     let client_id = require_client_id(&app)?;
-    history::codes::run(&app, &state, &client_id, &data_dir).await
+    history::codes::run(&app, &state, &client_id, &data_dir, &staging).await
 }
 
 /// Open an external page in the default browser. Restricted to the hosts the Setup screen

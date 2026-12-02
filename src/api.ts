@@ -288,7 +288,8 @@ export interface CodeReport {
   already_coded: number;
   unaskable: number; // local files, which have no catalog id to ask about
   from_log: number; // releases the log could code from its own lines, costing no request
-  looked_up: number; // releases Spotify had to be asked about, one request each
+  from_library: number; // releases a playlist file already held the code for. Also free
+  looked_up: number; // releases Spotify had to be asked about
   resolved: number;
   /**
    * Asked about, no code returned — a release pulled from the catalogue, or one Spotify

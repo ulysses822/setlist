@@ -302,9 +302,11 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           <em>not in a playlist</em>, and why one song can appear twice in the charts with its
           plays split.
           <br />
-          One Spotify request per track, so this takes <strong>tens of minutes</strong> on a
-          long history. Safe to stop at any point: it saves as it goes and resumes where it
-          left off. Commit your data repo first — that commit is the undo.
+          Takes every code it can from your playlists and your log, then asks Spotify for the
+          rest — briefly creating a private playlist called{" "}
+          <em>Setlist — temporary, safe to delete</em> to look them up in bulk, and removing it
+          afterwards. Spotify&apos;s daily limit may stop it part way; it saves as it goes and
+          resumes where it left off. Commit your data repo first — that commit is the undo.
         </span>
         <button
           className="btn ghost small"
@@ -335,9 +337,9 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           ) : (
             <>
               Coded {codes.plays_updated.toLocaleString()} plays across{" "}
-              {(codes.from_log + codes.resolved).toLocaleString()} releases
-              {codes.from_log > 0 &&
-                `, ${codes.from_log.toLocaleString()} of them from your log itself`}
+              {(codes.from_log + codes.from_library + codes.resolved).toLocaleString()} releases
+              {codes.from_log + codes.from_library > 0 &&
+                `, ${(codes.from_log + codes.from_library).toLocaleString()} of them without asking Spotify`}
               .{" "}
               {codes.unresolved > 0 &&
                 `${codes.unresolved.toLocaleString()} had no code to give. `}

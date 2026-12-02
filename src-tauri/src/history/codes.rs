@@ -43,6 +43,8 @@ pub struct Report {
     /// and the import logged another play of the very same release without one. Free, and
     /// taken first — they are the same release, so they are the same recording.
     pub from_log: usize,
+    /// Distinct releases a playlist file already held the code for. Also free.
+    pub from_library: usize,
     /// Distinct releases left for Spotify to answer, one request per fifty.
     pub looked_up: usize,
     pub resolved: usize,
@@ -125,32 +127,86 @@ fn askable(uri: &str) -> Option<&str> {
     crate::spotify::is_spotify_id(id).then_some(id)
 }
 
-/// What the log can answer for itself, and what is left to ask Spotify.
+/// What the playlist files can answer before Spotify is asked anything.
+///
+/// A pull writes each track's ISRC into its playlist file, so the library is already a map
+/// from release id to code — for every song that has been filed. Reading it costs nothing
+/// and it was being ignored: the first real run spent 601 requests to resolve 595 releases,
+/// and some unknown share of those were sitting in a playlist file the whole time.
+struct FromLibrary {
+    codes: HashMap<String, Code>,
+    /// Lowercased titles. Used only to decide what to ask about first — a log title the
+    /// library also holds is a candidate for a wrong "not in a playlist", which is the thing
+    /// worth spending the day's quota on. It never decides whether a play matches; the ISRC
+    /// still does that.
+    titles: HashSet<String>,
+}
+
+fn from_library(data_dir: &Path, staging_dir: &Path) -> Result<FromLibrary, String> {
+    let mut codes = HashMap::new();
+    let mut titles = HashSet::new();
+    for track in crate::spotify::read_all_local(data_dir, staging_dir)?
+        .into_iter()
+        .flat_map(|p| p.tracks)
+    {
+        let title = track.title.trim().to_lowercase();
+        if !title.is_empty() {
+            titles.insert(title);
+        }
+        if let Some(isrc) = track.isrc.as_deref().and_then(crate::history::isrc_key) {
+            codes
+                .entry(crate::track_id::bare_track_id(&track.id).to_string())
+                .or_insert(Code {
+                    isrc,
+                    artists: track.artists,
+                });
+        }
+    }
+    Ok(FromLibrary { codes, titles })
+}
+
+/// What is already known, and what is left to ask Spotify, in the order worth asking.
 struct Plan {
     /// Codes already in hand, keyed by bare id.
     known: HashMap<String, Code>,
-    /// Ids no line in the log carries a code for.
+    /// Ids nothing local carries a code for, most useful first.
     lookup: Vec<String>,
     report: Report,
 }
 
-/// Read the log once and work out which codes it already holds.
+/// One uncoded release, with what is needed to decide how much its code is worth.
+struct Candidate {
+    id: String,
+    plays: usize,
+    /// Whether the library holds a song by this name. See `FromLibrary::titles`.
+    named_in_library: bool,
+}
+
+/// Read the log once, take every code that can be had for free, and order the rest.
 ///
-/// A bare id names one release, so a release the poller logged with a code is that same code
-/// on every other line holding that id — including the lines the import wrote without one.
-/// Taking those first is free and cuts the request count by however much the two sources
-/// overlap, which on a log the poller has been filling for a year is a large share of it.
+/// Two local sources answer before Spotify is asked. A bare id names one release, so a
+/// release the poller logged with a code is that code on every other line holding that id,
+/// including the lines the import wrote without one. And the playlist files hold a code for
+/// every track that has been filed. Both are free.
 ///
-/// Two passes over the parsed lines rather than one, because a coded line can sit anywhere
-/// relative to the uncoded lines it answers for.
-fn plan(log: &str) -> Plan {
+/// What is left is ordered rather than left in the order it was logged, because the budget
+/// that matters is a day's requests and the list is longer than one. A release whose title
+/// the library also holds is a candidate for a wrong "not in a playlist" badge, which is the
+/// complaint this whole pass exists to answer; after that, the most-played releases, whose
+/// codes are what stop one song ranking as two. The order changes who is asked first and
+/// nothing else — a code either comes back or it doesn't, and the ISRC still decides every
+/// match.
+fn plan(log: &str, library: &FromLibrary) -> Plan {
     let mut r = Report::default();
     let mut known: HashMap<String, Code> = HashMap::new();
-    let mut uncoded: Vec<String> = Vec::new();
+    let mut uncoded: Vec<Candidate> = Vec::new();
+    let mut seen: HashMap<String, usize> = HashMap::new();
+
     for line in log.lines() {
         let Ok(LogLine {
             track_id,
             isrc,
+            title,
             artists,
             ..
         }) = serde_json::from_str::<LogLine>(line.trim())
@@ -175,16 +231,46 @@ fn plan(log: &str) -> Plan {
                     .entry(id.to_string())
                     .or_insert(Code { isrc, artists });
             }
-            None => uncoded.push(id.to_string()),
+            None => match seen.get(id) {
+                Some(&at) => uncoded[at].plays += 1,
+                None => {
+                    seen.insert(id.to_string(), uncoded.len());
+                    uncoded.push(Candidate {
+                        id: id.to_string(),
+                        plays: 1,
+                        named_in_library: library.titles.contains(&title.trim().to_lowercase()),
+                    });
+                }
+            },
         }
     }
 
-    let mut seen = HashSet::new();
-    let lookup: Vec<String> = uncoded
-        .into_iter()
-        .filter(|id| !known.contains_key(id) && seen.insert(id.clone()))
-        .collect();
-    r.from_log = known.len();
+    let mut lookup = Vec::new();
+    for c in &uncoded {
+        if known.contains_key(&c.id) {
+            r.from_log += 1;
+        } else if let Some(code) = library.codes.get(&c.id) {
+            r.from_library += 1;
+            known.insert(
+                c.id.clone(),
+                Code {
+                    isrc: code.isrc.clone(),
+                    artists: code.artists.clone(),
+                },
+            );
+        } else {
+            lookup.push(c);
+        }
+    }
+    // Stable, so releases of equal weight keep the order they were logged in and a stopped
+    // run resumes on the same list rather than a reshuffled one.
+    lookup.sort_by(|a, b| {
+        b.named_in_library
+            .cmp(&a.named_in_library)
+            .then_with(|| b.plays.cmp(&a.plays))
+    });
+    let lookup: Vec<String> = lookup.into_iter().map(|c| c.id.clone()).collect();
+
     r.looked_up = lookup.len();
     Plan {
         known,
@@ -233,29 +319,37 @@ fn fill(log: &str, codes: &HashMap<String, Code>) -> Result<(String, usize), Str
     Ok((out, updated))
 }
 
+/// How many ids to stage in the scratch playlist per round.
+///
+/// A round costs one write per hundred ids and one read per fifty, so a thousand is about
+/// thirty requests and the per-round overhead is already negligible at that size. It is also
+/// how much a stopped run can lose, since the log is written once a round.
+const ROUND: usize = 1_000;
+
 /// Ask Spotify for every code the log is missing and write them into it.
 ///
-/// One request per track, because that is all Spotify leaves: `GET /tracks` took fifty ids
-/// at once until it was removed for development-mode apps in February 2026. A decade of
-/// listening is thousands of distinct releases, so at the client's 150ms pacing this is a
-/// job measured in tens of minutes, and it is built to be stopped and restarted rather than
-/// to be waited out.
+/// Through a scratch playlist rather than one request per track. Spotify removed the batch
+/// track read for development-mode apps in February 2026, and one real run showed what the
+/// replacement costs: 601 requests resolved 595 releases and then earned a 429 with a
+/// 86,255-second Retry-After — a daily quota, not a pacing complaint, so asking more slowly
+/// would not have helped. Twelve thousand releases at that rate is three weeks. The playlist
+/// endpoints kept their batch sizes, so writing the ids into a playlist and reading it back
+/// is about thirty requests per thousand instead of a thousand.
 ///
-/// What makes it resumable is that it has no state of its own. Codes go into the log every
-/// `FLUSH_EVERY`, and `plan` works out what is left by reading the log — so a run that stops
-/// on Spotify's quota, or because the window was closed, leaves a log that the next run
-/// simply continues from. Nothing has to be reconciled, because there is nothing to
-/// reconcile.
+/// Resumable, and with no state of its own to make it so: codes go into the log at the end
+/// of every round, and `plan` works out what is left by reading the log. A run stopped by
+/// the quota, or by the window closing, leaves a log the next run continues from.
 ///
 /// No dry run, unlike the import beside it. The import has one because its rules are
 /// assumptions about what counts as a play and the dry run is what tests them; there is
-/// nothing to test here, and reporting anything useful would mean making every request
-/// anyway. The undo is the same as the import's: commit the data repo first.
+/// nothing to test here, and reporting anything useful would mean doing the work. The undo
+/// is the same as the import's: commit the data repo first.
 pub async fn run(
     app: &tauri::AppHandle,
     state: &crate::spotify::AppState,
     client_id: &str,
     data_dir: &Path,
+    staging_dir: &Path,
 ) -> Result<Report, String> {
     use tauri::Emitter;
 
@@ -270,68 +364,80 @@ pub async fn run(
         mut known,
         lookup,
         mut report,
-    } = plan(&log);
+    } = plan(&log, &from_library(data_dir, staging_dir)?);
 
-    // Written back by every flush, so the log on disk is always the record of what has been
-    // done and `plan` can be trusted to say what is left.
+    // Written after every round, so the log on disk is always the record of what has been
+    // done and `plan` can be trusted next time to say what is left.
     let write_back = |known: &HashMap<String, Code>| -> Result<usize, String> {
         let (filled, updated) = fill(&log, known)?;
         crate::history::replace_log(&path, &filled)?;
         Ok(updated)
     };
 
+    if lookup.is_empty() {
+        report.plays_updated = write_back(&known)?;
+        return Ok(report);
+    }
+
+    let pid = crate::spotify::scratch_playlist(state, client_id).await?;
     let started = std::time::Instant::now();
-    let mut since_flush = 0;
     let mut asked = 0;
-    for id in &lookup {
-        match crate::spotify::track_by_id(state, client_id, id).await {
-            Ok(Some(entry)) => match entry.isrc.as_deref().and_then(crate::history::isrc_key) {
-                Some(isrc) => {
-                    // Keyed on the id that was asked about, not the one that came back: with
-                    // `market=from_token` Spotify can answer with a relinked release, and
-                    // `entry_from` puts the requested uri back in `id` when it does.
-                    known.insert(
-                        crate::track_id::bare_track_id(&entry.id).to_string(),
-                        Code {
-                            isrc,
-                            artists: entry.artists,
-                        },
-                    );
-                    report.resolved += 1;
-                    since_flush += 1;
+
+    for round in lookup.chunks(ROUND) {
+        match crate::spotify::codes_via_playlist(state, client_id, &pid, round).await {
+            Ok(answers) => {
+                for (id, answer) in round.iter().zip(answers) {
+                    let isrc = answer
+                        .as_ref()
+                        .and_then(|e| e.isrc.as_deref())
+                        .and_then(crate::history::isrc_key);
+                    match (isrc, answer) {
+                        (Some(isrc), Some(e)) => {
+                            known.insert(
+                                id.clone(),
+                                Code {
+                                    isrc,
+                                    artists: e.artists,
+                                },
+                            );
+                            report.resolved += 1;
+                        }
+                        _ => report.unresolved += 1,
+                    }
                 }
-                None => report.unresolved += 1,
-            },
-            Ok(None) => report.unresolved += 1,
-            // Spotify stopping us is the expected end of a pass this long, not a failure, so
-            // what has been resolved is written before the reason is reported.
+                asked += round.len();
+            }
+            // The quota ending a pass this long is its expected ending, not a failure, and a
+            // round whose positions could not be trusted is reported the same way: in both
+            // cases what earlier rounds resolved is already sound and about to be written.
             Err(e) => {
                 report.stopped = Some(e);
                 break;
             }
         }
-        asked += 1;
-        if since_flush >= FLUSH_EVERY {
-            report.plays_updated = write_back(&known)?;
-            since_flush = 0;
-        }
-        if asked % PROGRESS_EVERY == 0 {
-            let _ = app.emit(
-                "history-codes-progress",
-                Progress {
-                    done: asked,
-                    total: lookup.len(),
-                    resolved: report.resolved,
-                    elapsed_ms: started.elapsed().as_millis() as u64,
-                },
-            );
-        }
+        report.plays_updated = write_back(&known)?;
+        let _ = app.emit(
+            "history-codes-progress",
+            Progress {
+                done: asked,
+                total: lookup.len(),
+                resolved: report.resolved,
+                elapsed_ms: started.elapsed().as_millis() as u64,
+            },
+        );
     }
 
-    // Unconditional: the codes the log answered for itself cost no request and would
-    // otherwise be thrown away by a pass that had nothing to ask about.
     report.plays_updated = write_back(&known)?;
     report.remaining = lookup.len() - asked;
+
+    // Tidied up even when the pass stopped early, so an abandoned run doesn't leave a
+    // playlist sitting in the account. A failure here is worth saying out loud rather than
+    // swallowing, but not worth losing the codes over.
+    if let Err(e) = crate::spotify::drop_scratch_playlist(state, client_id, &pid).await {
+        if report.stopped.is_none() {
+            report.stopped = Some(e);
+        }
+    }
     Ok(report)
 }
 
@@ -344,6 +450,13 @@ mod tests {
         format!(
             r#"{{"track_id":"{id}","played_at":"2024-03-01T10:00:00Z","isrc":{code},"title":"One","artists":[{artists}]}}"#
         )
+    }
+
+    fn no_library() -> FromLibrary {
+        FromLibrary {
+            codes: HashMap::new(),
+            titles: HashSet::new(),
+        }
     }
 
     fn code(isrc: &str, artists: &[&str]) -> Code {
@@ -366,7 +479,7 @@ mod tests {
             ),
             line("spotify:track:aaa", None, r#""Album Artist""#),
         );
-        let plan = plan(&log);
+        let plan = plan(&log, &no_library());
         assert!(plan.lookup.is_empty(), "nothing left to ask Spotify");
         assert_eq!(plan.report.from_log, 1);
         assert_eq!(plan.report.looked_up, 0);
@@ -387,7 +500,7 @@ mod tests {
             line("spotify:track:bbb", None, ""),
             line("spotify:track:ccc", None, ""),
         );
-        let plan = plan(&log);
+        let plan = plan(&log, &no_library());
         assert_eq!(plan.lookup, vec!["bbb".to_string(), "ccc".to_string()]);
         assert_eq!(plan.report.looked_up, 2);
         assert_eq!(plan.report.plays, 3);
@@ -396,7 +509,7 @@ mod tests {
     #[test]
     fn a_local_file_is_never_asked_about_because_it_has_no_catalog_id() {
         let log = format!("{}\n", line("spotify:local:::Some+Song:210", None, ""));
-        let plan = plan(&log);
+        let plan = plan(&log, &no_library());
         assert!(plan.lookup.is_empty());
         assert_eq!(plan.report.unaskable, 1);
     }
@@ -406,7 +519,54 @@ mod tests {
         // `/v1/tracks` answers a null for every one of these, so asking wastes a slot in a
         // request and reads back as an unresolved track.
         let log = format!("{}\n", line("spotify:episode:dddd", None, ""));
-        assert!(plan(&log).lookup.is_empty());
+        assert!(plan(&log, &no_library()).lookup.is_empty());
+    }
+
+    #[test]
+    fn a_playlist_file_that_holds_the_code_saves_the_request_for_it() {
+        // The library is a map from release id to code already, because a pull writes the
+        // ISRC into every playlist file. Asking Spotify for one it holds is a wasted request
+        // out of a daily budget that ran out after about six hundred.
+        let log = format!(
+            "{}\n",
+            line("spotify:track:filed", None, r#""Album Artist""#)
+        );
+        let library = FromLibrary {
+            codes: HashMap::from([("filed".to_string(), code("GBAAA0000007", &["Full", "List"]))]),
+            titles: HashSet::new(),
+        };
+        let plan = plan(&log, &library);
+        assert!(plan.lookup.is_empty(), "nothing left to ask Spotify");
+        assert_eq!(plan.report.from_library, 1);
+
+        let (out, _) = fill(&log, &plan.known).unwrap();
+        assert!(out.contains(r#""isrc":"GBAAA0000007""#), "{out}");
+        assert!(out.contains(r#""artists":["Full","List"]"#), "{out}");
+    }
+
+    #[test]
+    fn what_is_left_is_asked_about_in_the_order_the_answers_are_worth() {
+        // A day's quota is shorter than the list, so the order is the whole difference
+        // between fixing what you can see and fixing it in three weeks. A title the library
+        // also holds comes first (it may be badged wrong right now), then play count.
+        let log = [
+            line("spotify:track:once", None, ""),
+            line("spotify:track:often", None, ""),
+            line("spotify:track:often", None, ""),
+            line("spotify:track:often", None, ""),
+            r#"{"track_id":"spotify:track:filedname","played_at":"2024-03-01T10:00:00Z","isrc":null,"title":"Here and Heaven","artists":[]}"#.to_string(),
+        ]
+        .join("\n")
+            + "\n";
+        let library = FromLibrary {
+            codes: HashMap::new(),
+            titles: HashSet::from(["here and heaven".to_string()]),
+        };
+        assert_eq!(
+            plan(&log, &library).lookup,
+            ["filedname", "often", "once"],
+            "named in the library first, then by plays"
+        );
     }
 
     #[test]
@@ -450,7 +610,7 @@ mod tests {
         // `isrc_key` drops a whitespace-only code rather than storing it, and this has to
         // agree or the line would be skipped as coded and never filled.
         let log = format!("{}\n", line("spotify:track:ggg", Some("   "), ""));
-        let plan = plan(&log);
+        let plan = plan(&log, &no_library());
         assert_eq!(plan.lookup, vec!["ggg".to_string()]);
     }
 
