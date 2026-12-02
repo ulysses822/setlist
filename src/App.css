@@ -626,6 +626,27 @@ body {
   background: var(--accent);
 }
 
+/* Detail a reader can take or leave. The step above it has to be readable in one line —
+   nobody reads two paragraphs before pressing a button — but the rest is still worth having
+   somewhere, and a disclosure is where it goes rather than the step's own text. */
+.more {
+  margin-top: 6px;
+}
+
+.more > summary {
+  cursor: pointer;
+  color: var(--muted);
+  width: fit-content;
+}
+
+.more > summary:hover {
+  color: var(--text);
+}
+
+.more[open] > summary {
+  margin-bottom: 6px;
+}
+
 .fill-progress {
   margin: 10px 0 0;
   display: grid;

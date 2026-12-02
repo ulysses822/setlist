@@ -297,16 +297,19 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
       <div className="secret-step">
         <code className="secret-name">Fill in missing track codes</code>
         <span className="secret-help">
-          Imported plays have no recording code, so they only match your playlists on the exact
-          release you played. That is why a song you have already filed can show as{" "}
-          <em>not in a playlist</em>, and why one song can appear twice in the charts with its
-          plays split.
-          <br />
-          Takes every code it can from your playlists and your log, then asks Spotify for the
-          rest — briefly creating a private playlist called{" "}
-          <em>Setlist — temporary, safe to delete</em> to look them up in bulk, and removing it
-          afterwards. Spotify&apos;s daily limit may stop it part way; it saves as it goes and
-          resumes where it left off. Commit your data repo first — that commit is the undo.
+          Stops imported plays showing as <em>not in a playlist</em> when you have already
+          filed them. Commit your data repo first.
+          <details className="more">
+            <summary>How it works</summary>
+            Imported plays carry no recording code, so they match your playlists only on the
+            exact release you happened to play — which also splits one song into two rows in
+            the charts. This fills the codes in: from your playlists and your log where it
+            can, and from Spotify for the rest, briefly creating a private playlist called{" "}
+            <em>Setlist — temporary, safe to delete</em> to look them up in bulk.
+            <br />
+            Spotify&apos;s daily limit may stop it part way. It saves as it goes and the next
+            run carries on from there, so stopping costs nothing.
+          </details>
         </span>
         <button
           className="btn ghost small"

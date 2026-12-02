@@ -372,7 +372,21 @@ pub async fn run(
     let mut asked = 0;
 
     for round in lookup.chunks(ROUND) {
-        match crate::spotify::codes_via_playlist(state, client_id, &pid, round).await {
+        // One repeat before giving up on a round, because a round is safe to repeat: it
+        // begins by *replacing* the playlist's contents, so whatever a failed attempt left
+        // behind is overwritten rather than added to, and the positions still line up.
+        //
+        // Worth having because the first real run of this ended after a single round on a
+        // 503 — Spotify's gateway with nothing to route to, gone again a minute later. A
+        // pass of eleven rounds that any one blip can end is a pass nobody can finish.
+        //
+        // Not when Spotify has asked us to wait, though: a cooldown is standing instruction
+        // to stop, and repeating into it spends a request to be told so again.
+        let mut attempt = crate::spotify::codes_via_playlist(state, client_id, &pid, round).await;
+        if attempt.is_err() && state.cooldown_secs() == 0 {
+            attempt = crate::spotify::codes_via_playlist(state, client_id, &pid, round).await;
+        }
+        match attempt {
             Ok(answers) => {
                 for (id, answer) in round.iter().zip(answers) {
                     let isrc = answer

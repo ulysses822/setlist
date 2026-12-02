@@ -47,6 +47,14 @@ verified it, not that the tests were run. Run `cargo fmt` before pushing so the 
 failure is off the table, and read your own Rust adversarially for the rest, because clippy
 with `-D warnings` is strict and every miss costs a full cycle.
 
+Two of those misses are cheap to avoid and neither shows up in `fmt`. **Append new items
+above the file's `#[cfg(test)]` block, not at the end of the file** — `items_after_test_module`
+is a lint, and a lint is a failed build here. And **dead code is one too**: a constant or
+helper left behind by a rewrite fails the build rather than warning. A pure module can be
+copied into a scratch crate with stubs for what it borrows from the rest of the crate and
+checked here in seconds — just don't filter `never used` out of that output as stub noise,
+which is how two dead constants reached CI.
+
 Lockfile bumps are the exception to all of that: cargo's resolver works here even though the
 compiler does not. `cargo update`, `cargo metadata --locked`, `cargo fetch --locked` and
 `cargo audit` only read `Cargo.lock`, so clearing an advisory is fully verifiable in-session.
