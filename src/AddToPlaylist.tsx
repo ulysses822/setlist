@@ -3,14 +3,14 @@
 // A menu per row rather than a select-many toolbar, because the job it serves is reading
 // down the log and picking out the occasional keeper, not processing a batch.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type LocalPlaylist } from "./api";
-import { addTrackToPlaylist } from "./stageAdd";
-import { useRateLimit } from "./rateLimit";
+import { addTrackToPlaylist, type AddableTrack } from "./stageAdd";
+import { RATE_LIMITED, useRateLimit } from "./rateLimit";
 
 interface Props {
-  /** The uri the log recorded. Resolved to a catalog entry before anything is written. */
-  trackId: string;
+  /** The row's own record of the song. Staged as-is; nothing is read back from Spotify. */
+  track: AddableTrack;
   disabled?: boolean;
   /** Told what happened so the row can drop its "not in a playlist" mark and the view can
    *  say where the song went. `added` is false when the playlist already held it. */
@@ -18,11 +18,31 @@ interface Props {
   onError: (message: string) => void;
 }
 
-export default function AddToPlaylist({ trackId, disabled = false, onDone, onError }: Props) {
+export default function AddToPlaylist({ track, disabled = false, onDone, onError }: Props) {
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<LocalPlaylist[] | null>(null);
   const [busy, setBusy] = useState(false);
   const { blocked } = useRateLimit();
+  const box = useRef<HTMLSpanElement>(null);
+
+  // Clicking anywhere else closes the menu. Without this the only ways out were picking a
+  // playlist or finding the same small `+` again, so reading on down the log meant carrying
+  // an open menu with you.
+  //
+  // `pointerdown` rather than `click`, for two reasons. The menu should go the moment you
+  // press somewhere else, not when you release, and a press that starts on a playlist and
+  // drifts off before releasing should not count as a click outside. The listener is only
+  // attached while this menu is open, so the other rows' menus cost nothing.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      // The `+` itself is inside the box, so its own handler still does the toggling and
+      // this does not fight it.
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
 
   // Read on each open rather than once: a playlist created in the other tab should be in
   // the list without reloading anything, and this is a local file read.
@@ -50,7 +70,7 @@ export default function AddToPlaylist({ trackId, disabled = false, onDone, onErr
   async function choose(pl: LocalPlaylist) {
     setBusy(true);
     try {
-      const outcome = await addTrackToPlaylist(pl.file, trackId);
+      const outcome = await addTrackToPlaylist(pl.file, track);
       setOpen(false);
       onDone(pl.name, outcome.added);
     } catch (e) {
@@ -61,10 +81,10 @@ export default function AddToPlaylist({ trackId, disabled = false, onDone, onErr
   }
 
   return (
-    <span className="row-add">
+    <span className="row-add" ref={box}>
       <button
         className="lib-play add-btn"
-        title={blocked ? "Spotify paused — rate-limited" : "Add to a playlist"}
+        title={blocked ? RATE_LIMITED : "Add to a playlist"}
         aria-label="Add to a playlist"
         disabled={disabled || blocked || busy}
         onClick={toggle}

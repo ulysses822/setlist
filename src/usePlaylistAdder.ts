@@ -6,7 +6,6 @@ import {
   type TrackEntry,
 } from "./api";
 import { appendMissing } from "./trackList";
-import { bareId } from "./metricsCalc";
 import { type Status } from "./usePlaylistDraft";
 
 /**
@@ -71,7 +70,6 @@ export interface PlaylistAdder {
   /** Add the song playing now, by its uri. */
   addPlaying: (uri: string) => Promise<void>;
   addAlbum: (id: string, name: string) => Promise<void>;
-  addArtist: (id: string, name: string) => Promise<void>;
 }
 
 export function usePlaylistAdder({
@@ -159,7 +157,7 @@ export function usePlaylistAdder({
     searching,
     hasResults:
       results != null &&
-      (results.tracks.length > 0 || results.albums.length > 0 || results.artists.length > 0),
+      (results.tracks.length > 0 || results.albums.length > 0),
     addingPlaying,
     expanding,
     reset: () => {
@@ -194,7 +192,7 @@ export function usePlaylistAdder({
       if (!tracks || addingPlaying) return;
       setAddingPlaying(true);
       try {
-        const entry = await api.trackEntry(bareId(uri));
+        const entry = await api.trackEntry(uri);
         // Re-checked rather than trusted from the button's disabled state: the fetch is a
         // round trip, and the track could have been added elsewhere while it was in flight.
         const { tracks: next, added } = appendMissing(tracks, [entry]);
@@ -216,6 +214,5 @@ export function usePlaylistAdder({
     },
 
     addAlbum: (id, name) => expand(id, name, () => api.albumTracks(id)),
-    addArtist: (id, name) => expand(id, name, () => api.artistTopTracks(id)),
   };
 }

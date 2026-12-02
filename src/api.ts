@@ -91,17 +91,10 @@ export interface AlbumResult {
   year: string | null;
 }
 
-/** An artist to expand into their top tracks. */
-export interface ArtistResult {
-  id: string;
-  name: string;
-}
-
-/** One search, three kinds of answer: songs to add, albums and artists to expand. */
+/** One search, two kinds of answer: songs to add, and albums to expand. */
 export interface CatalogSearch {
   tracks: SearchResult[];
   albums: AlbumResult[];
-  artists: ArtistResult[];
 }
 
 export interface ReplacementSuggestion {
@@ -202,6 +195,8 @@ export interface PullOutcome {
 export interface Play {
   track_id: string;
   played_at: string;
+  /** Present once the fill has run. Enough to stage this song without asking Spotify. */
+  isrc: string | null;
   title: string;
   artists: string[];
   /** False when no active playlist holds this track. Archived ones don't count. */
@@ -236,6 +231,7 @@ export interface HistoryPage {
 
 export interface TopTrack {
   id: string; // a raw uri, playable
+  isrc: string | null; // see Play.isrc
   title: string;
   artists: string[];
   count: number;
@@ -248,13 +244,29 @@ export interface ImportReport {
   records: number;
   skipped_not_track: number; // podcast episodes and records with no track uri
   skipped_short: number; // streams too short for Spotify to count as a play
+  /**
+   * Of those, how many the log already holds — the test for that threshold. A short stream
+   * the poller logged is one `recently-played` returned, so anything above zero means the
+   * filter is dropping plays the tab already counts.
+   */
+  short_already_logged: number;
+  /**
+   * Short streams by five-second bucket (0-5s … 25-30s): those the log holds, and those it
+   * does not but which fall inside the span it covers. Where the real floor is — above it a
+   * bucket should be mostly logged, below it barely at all.
+   */
+  short_logged_by_5s: number[];
+  short_unlogged_in_span_by_5s: number[];
   skipped_unparsable: number;
   duplicates: number; // already in the log
   new_plays: number;
   /**
-   * New plays falling inside the range the log already covers. The number to read before
-   * applying: the poller was running across that range, so a large count means the export
-   * and the log disagree about what a play is, not that the poller missed that many.
+   * New plays falling inside the range the log already covers.
+   *
+   * Expected to be substantial, and on its own it says nothing: the range is the span
+   * between the log's first and last play, not the hours the poller actually sampled, and
+   * GitHub grants it a few runs a day. Plays in the gaps are genuinely missing. What says
+   * the two sources agree is `duplicates`.
    */
   new_inside_covered_range: number;
   /**
@@ -265,6 +277,42 @@ export interface ImportReport {
   earliest: string | null;
   latest: string | null;
   applied: boolean;
+}
+
+/**
+ * What filling the log's missing ISRCs did.
+ *
+ * The codes are what let a play match a playlist holding a different release of the same
+ * recording, and what stops one song ranking as two rows with its plays divided. Imported
+ * plays never have one, because the export has no such field.
+ */
+export interface CodeReport {
+  plays: number;
+  already_coded: number;
+  unaskable: number; // local files, which have no catalog id to ask about
+  from_log: number; // releases the log could code from its own lines, costing no request
+  from_library: number; // releases a playlist file already held the code for. Also free
+  looked_up: number; // releases Spotify had to be asked about
+  resolved: number;
+  /**
+   * Asked about, no code returned — a release pulled from the catalogue, or one Spotify
+   * holds no ISRC for. Asked about again on a later run: the log is the only record of
+   * progress and has nowhere to note "asked, nothing there".
+   */
+  unresolved: number;
+  remaining: number; // still to ask about when the pass stopped
+  plays_updated: number;
+  /** Why it stopped early (usually Spotify's quota), or null if it got through the list. */
+  stopped: string | null;
+}
+
+/** Where a running fill has got to. Pushed on the "history-codes-progress" event. */
+export interface CodeProgress {
+  done: number;
+  total: number;
+  resolved: number;
+  /** Since the first request, for estimating what's left from the rate actually managed. */
+  elapsed_ms: number;
 }
 
 // Aggregated plays for one track (id is the raw uri; re-key with bareId to join playlists).
@@ -362,6 +410,12 @@ export const api = {
   // the import's rules match this export.
   historyImport: (exportDir: string, apply: boolean) =>
     invoke<ImportReport>("history_import", { exportDir, apply }),
+  // Fill in the ISRCs the log is missing, asking Spotify only for the ones the log can't
+  // answer from its own lines. Rewrites plays.jsonl, so the data repo wants committing
+  // first. One request per track and thousands of them, so this runs for tens of minutes
+  // and reports progress on "history-codes-progress"; it writes as it goes and a second
+  // run continues from wherever the first stopped.
+  historyFillCodes: () => invoke<CodeReport>("history_fill_codes"),
   // Per-track listening stats from the data repo's plays.jsonl (stale-track view).
   historyStats: () => invoke<HistoryReport>("history_stats"),
   // Open an allowlisted external page (GitHub / Spotify dashboard) in the browser.
@@ -401,13 +455,11 @@ export const api = {
   unfollowArchived: () => invoke<UnfollowReport>("unfollow_archived"),
   followPlaylist: (file: string) => invoke<void>("follow_playlist", { file }),
   searchCatalog: (query: string) => invoke<CatalogSearch>("search_catalog", { query }),
-  // Expand a search result into playlist entries. Album order for an album; Spotify's own
-  // popularity ranking, about ten tracks, for an artist.
+  // Expand an album into its tracks, in album order. One Spotify request per track, so this
+  // takes a few seconds for a long album — the album's own listing carries no ISRCs.
   albumTracks: (albumId: string) => invoke<TrackEntry[]>("album_tracks", { albumId }),
-  artistTopTracks: (artistId: string) =>
-    invoke<TrackEntry[]>("artist_top_tracks", { artistId }),
   /**
-   * Read one catalog track as a playlist entry, by bare track id. Asks Spotify rather than
+   * Read one catalog track as a playlist entry, by uri or bare id. Asks Spotify rather than
    * assembling the entry here, so an added track carries the ISRC the duplicate checks need
    * — the player's own state doesn't know it.
    */

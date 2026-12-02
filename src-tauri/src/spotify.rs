@@ -40,7 +40,7 @@ const MAX_ID_LEN: usize = 64;
 /// PUT on the player, and a `?` or `#` quietly rewrites whatever query the caller appended.
 /// Spotify ids are base-62, so anything else is not an id at all — reject it rather than
 /// percent-encode it, since an escaped slash only buys a puzzling 404.
-fn is_spotify_id(id: &str) -> bool {
+pub(crate) fn is_spotify_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_ID_LEN && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
@@ -215,11 +215,53 @@ fn retry_after_secs(resp: &reqwest::Response) -> Option<u64> {
         .ok()
 }
 
+/// A wait in the units a person would use.
+///
+/// Spotify's daily quota comes back as a `Retry-After` of about 86,400, and "Wait 86255s" is
+/// a number nobody can act on — said as "about 24 hours" it reads as "come back tomorrow",
+/// which is the actual advice.
+fn human_wait(secs: u64) -> String {
+    match secs {
+        0..=90 => format!("{secs} seconds"),
+        91..=5400 => format!("about {} minutes", secs.div_ceil(60)),
+        _ => format!("about {} hours", secs.div_ceil(3600)),
+    }
+}
+
 fn rate_limit_msg(secs: u64) -> String {
     if secs > 0 {
-        format!("HTTP 429 Too Many Requests — Spotify rate limit. Wait {secs}s before retrying.")
+        format!(
+            "Spotify is rate-limiting this account (HTTP 429). Try again in {}.",
+            human_wait(secs)
+        )
     } else {
-        "HTTP 429 Too Many Requests — Spotify rate limit.".to_string()
+        "Spotify is rate-limiting this account (HTTP 429).".to_string()
+    }
+}
+
+/// A Spotify failure in words someone can act on.
+///
+/// The body is an envelope that repeats the status and adds, at best, a phrase meant for
+/// whoever runs the service: one real run ended on `no healthy upstream`, which is Spotify's
+/// gateway saying it had no backend to route to. Printing that at a user tells them nothing
+/// about what to do, and every 5xx has the same answer anyway.
+fn plain_failure(status: reqwest::StatusCode, body: &str) -> String {
+    if status.is_server_error() {
+        return format!(
+            "Spotify's API is having trouble right now (HTTP {status}). Nothing was changed — try again in a few minutes."
+        );
+    }
+    #[derive(Deserialize)]
+    struct Envelope {
+        error: Inner,
+    }
+    #[derive(Deserialize)]
+    struct Inner {
+        message: String,
+    }
+    match serde_json::from_str::<Envelope>(body) {
+        Ok(e) => format!("Spotify answered {status}: {}", e.error.message.trim()),
+        Err(_) => format!("Spotify answered {status}: {}", body.trim()),
     }
 }
 
@@ -417,11 +459,28 @@ pub(crate) fn pagination_guard(pages: &mut usize) -> Result<(), String> {
 
 /// GET a JSON resource. On a non-2xx response, include Spotify's response body in the error
 /// so failures like 403/404 are diagnosable.
-pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(
+/// The path a request went to, for an error someone has to act on.
+///
+/// Path only, and deliberately. Spotify answers some refusals with nothing but `{"error":
+/// {"status":403,"message":"Forbidden"}}`, which on its own doesn't say which call was
+/// refused — and the thing that narrows it is the endpoint, not the query, which on a batch
+/// read is fifty ids long and on a search is whatever the user typed.
+fn endpoint(url: &str) -> &str {
+    let rest = url.split_once("//").map_or(url, |(_, r)| r);
+    let path = rest.find('/').map_or("/", |i| &rest[i..]);
+    path.split_once('?').map_or(path, |(p, _)| p)
+}
+
+/// Read JSON, treating a 404 as `None` rather than a failure.
+///
+/// The distinction earns its place now that catalog reads happen one item at a time: an id
+/// that was in the catalogue yesterday can be gone today, and a caller walking a list of
+/// them has to tell "that one isn't there" from "the call failed".
+pub(crate) async fn get_json_opt<T: serde::de::DeserializeOwned>(
     state: &AppState,
     client_id: &str,
     url: &str,
-) -> Result<T, String> {
+) -> Result<Option<T>, String> {
     let mut refreshed_auth = false;
     for attempt in 0..MAX_ATTEMPTS {
         rate_limit_preflight(state).await?;
@@ -451,13 +510,31 @@ pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(
             }
             return Err(rate_limit_msg(secs));
         }
+        if status.as_u16() == 404 {
+            return Ok(None);
+        }
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
-            return Err(format!("HTTP {status}: {}", body.trim()));
+            return Err(format!(
+                "HTTP {status} from {}: {}",
+                endpoint(url),
+                body.trim()
+            ));
         }
-        return resp.json::<T>().await.map_err(err);
+        return resp.json::<T>().await.map(Some).map_err(err);
     }
     Err(rate_limit_msg(state.cooldown_secs()))
+}
+
+/// Read JSON where the thing asked for is expected to exist.
+pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(
+    state: &AppState,
+    client_id: &str,
+    url: &str,
+) -> Result<T, String> {
+    get_json_opt(state, client_id, url)
+        .await?
+        .ok_or_else(|| format!("HTTP 404 Not Found from {}", endpoint(url)))
 }
 
 /// Send a (typically mutating) request and return the raw (status, body). `rb` must NOT
@@ -823,28 +900,23 @@ pub struct AlbumResult {
     pub year: Option<String>,
 }
 
-/// An artist a search turned up, to expand into their top tracks.
-#[derive(Serialize)]
-pub struct ArtistResult {
-    /// Bare artist id, for `artist_top_tracks`.
-    pub id: String,
-    pub name: String,
-}
-
-/// What one search answers with: tracks to add individually, and albums and artists to
-/// expand into tracks.
+/// What one search answers with: tracks to add individually, and albums to expand into
+/// tracks.
+///
+/// Artists used to be here too, as something to expand into a top-ten sampler. Spotify
+/// removed `GET /artists/{id}/top-tracks` for development-mode apps in February 2026 and
+/// named no replacement, so there is nothing an artist result could be clicked for.
 #[derive(Serialize)]
 pub struct CatalogSearch {
     pub tracks: Vec<SearchResult>,
     pub albums: Vec<AlbumResult>,
-    pub artists: Vec<ArtistResult>,
 }
 
-/// Search the catalog for tracks, albums and artists at once.
+/// Search the catalog for tracks and albums at once.
 ///
-/// One request for all three: `limit` applies per type, so this costs exactly what searching
-/// for tracks alone used to. Adding an album a song at a time was the thing worth fixing, and
-/// paying three requests to fix it would have traded one chore for a rate-limit cooldown.
+/// One request for both: `limit` applies per type, so this costs exactly what searching for
+/// tracks alone used to. Adding an album a song at a time was the thing worth fixing, and
+/// paying two requests to fix it would have traded one chore for a rate-limit cooldown.
 pub async fn search_catalog(
     state: &AppState,
     client_id: String,
@@ -854,12 +926,11 @@ pub async fn search_catalog(
         return Ok(CatalogSearch {
             tracks: Vec::new(),
             albums: Vec::new(),
-            artists: Vec::new(),
         });
     }
     // Spotify caps the search `limit` at 10 — asking for 20 answers 400.
     let url = format!(
-        "{API}/search?type=track,album,artist&limit=10&q={}",
+        "{API}/search?type=track,album&limit=10&q={}",
         urlencoding::encode(query.trim())
     );
 
@@ -875,12 +946,6 @@ pub async fn search_catalog(
         release_date: Option<String>,
     }
 
-    #[derive(Deserialize)]
-    struct ArtistSearchObj {
-        id: String,
-        name: String,
-    }
-
     // Each key is absent unless its type was asked for, and Spotify has been known to answer
     // a multi-type search with one of them missing — so a missing album list means "none",
     // not a failed search for the tracks that did come back.
@@ -890,8 +955,6 @@ pub async fn search_catalog(
         tracks: Option<Paging<TrackObj>>,
         #[serde(default)]
         albums: Option<Paging<AlbumSearchObj>>,
-        #[serde(default)]
-        artists: Option<Paging<ArtistSearchObj>>,
     }
 
     let resp: CatalogResp = get_json(state, &client_id, &url).await?;
@@ -923,16 +986,6 @@ pub async fn search_catalog(
                 year: a.release_date.and_then(|d| year_of(&d)),
             })
             .collect(),
-        artists: resp
-            .artists
-            .map(|p| p.items)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|a| ArtistResult {
-                id: a.id,
-                name: a.name,
-            })
-            .collect(),
     })
 }
 
@@ -944,39 +997,28 @@ fn year_of(release_date: &str) -> Option<String> {
     (year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit())).then_some(year)
 }
 
-/// Read full track objects for `ids`, in the order given, as playlist entries.
+/// Read one catalog track, or `None` if Spotify has no such track.
 ///
-/// 50 ids per request, which is this endpoint's cap. Every id is checked before it goes into
-/// the query string: an unchecked `&` or `#` there would rewrite the request's parameters
-/// just as surely as a `..` rewrites its path.
-async fn tracks_by_id(
+/// One request per track, which is not a choice. Spotify removed `GET /tracks` — the read
+/// that took fifty ids at once — for development-mode apps in its February 2026 changes,
+/// effective 9 March 2026 for apps that already existed, and the migration guide names this
+/// endpoint, one request per track, as the replacement. Setlist cannot leave development
+/// mode: since May 2025 Spotify has only accepted quota-extension applications from
+/// organisations, against a 250,000 monthly-user bar.
+///
+/// So treat a list of ids as expensive. `MIN_REQUEST_INTERVAL` paces these at 150ms, which
+/// is six and a half a second and makes any caller holding thousands of ids a long-running
+/// job that has to be resumable rather than a loop.
+pub(crate) async fn track_by_id(
     state: &AppState,
     client_id: &str,
-    ids: &[String],
-) -> Result<Vec<TrackEntry>, String> {
-    // Spotify answers an id it can't resolve with a null element rather than an error, so the
-    // list can be shorter than what was asked for.
-    #[derive(Deserialize)]
-    struct TracksResp {
-        #[serde(default = "Vec::new")]
-        tracks: Vec<Option<TrackObj>>,
-    }
-
-    let mut out = Vec::with_capacity(ids.len());
-    for chunk in ids.chunks(50) {
-        for id in chunk {
-            if !is_spotify_id(id) {
-                return Err(format!(
-                    "{:?} is not a Spotify id.",
-                    id.chars().take(MAX_ID_LEN).collect::<String>()
-                ));
-            }
-        }
-        let url = format!("{API}/tracks?market=from_token&ids={}", chunk.join(","));
-        let resp: TracksResp = get_json(state, client_id, &url).await?;
-        out.extend(resp.tracks.into_iter().flatten().map(entry_from));
-    }
-    Ok(out)
+    id: &str,
+) -> Result<Option<TrackEntry>, String> {
+    // `market=from_token` so `is_playable` comes back, matching what a pull records.
+    let url = format!("{}?market=from_token", catalog_url("tracks", id)?);
+    Ok(get_json_opt::<TrackObj>(state, client_id, &url)
+        .await?
+        .map(entry_from))
 }
 
 /// Every track on an album, in album order, as playlist entries.
@@ -1011,30 +1053,18 @@ pub async fn album_tracks(
             None => break,
         }
     }
-    tracks_by_id(state, &client_id, &ids).await
-}
 
-/// An artist's top tracks in this market, as playlist entries.
-///
-/// One request: this endpoint returns full track objects, ISRCs included. "Top" is Spotify's
-/// own popularity ranking and about ten tracks long — a sampler, not a discography.
-pub async fn artist_top_tracks(
-    state: &AppState,
-    client_id: String,
-    artist_id: String,
-) -> Result<Vec<TrackEntry>, String> {
-    #[derive(Deserialize)]
-    struct TopResp {
-        #[serde(default = "Vec::new")]
-        tracks: Vec<TrackObj>,
+    // Two steps, and the second is now a request per track. The album's own listing returns
+    // Spotify's *simplified* track object, which carries no `external_ids`, so every ISRC
+    // would come back null — and the ISRC is what both duplicate checks key on. An album is
+    // a few dozen tracks, so a few dozen requests at 150ms apart is a pause, not a problem.
+    let mut out = Vec::with_capacity(ids.len());
+    for id in &ids {
+        if let Some(entry) = track_by_id(state, &client_id, id).await? {
+            out.push(entry);
+        }
     }
-
-    let url = format!(
-        "{}/top-tracks?market=from_token",
-        catalog_url("artists", &artist_id)?
-    );
-    let resp: TopResp = get_json(state, &client_id, &url).await?;
-    Ok(resp.tracks.into_iter().map(entry_from).collect())
+    Ok(out)
 }
 
 /// A Spotify track object as a playlist entry.
@@ -1070,10 +1100,16 @@ pub async fn track_entry(
     client_id: String,
     track_id: String,
 ) -> Result<TrackEntry, String> {
-    // `market=from_token` so `is_playable` comes back, matching what a pull records.
-    let url = format!("{}?market=from_token", catalog_url("tracks", &track_id)?);
-    let track: TrackObj = get_json(state, &client_id, &url).await?;
-    Ok(entry_from(track))
+    // Either form in. Every caller of this holds a *uri* — the log records one, the player
+    // reports one — while the catalog path needs the bare id, and `is_spotify_id` rejects
+    // the colons rather than quietly truncating. Two call sites, and only one of them
+    // remembered to strip it, so the "+" on a history row answered `"spotify:track:…" is
+    // not a Spotify id` from the day it was written. Normalising here is what stops the
+    // third call site getting it wrong too.
+    let id = crate::track_id::bare_track_id(&track_id);
+    track_by_id(state, &client_id, id)
+        .await?
+        .ok_or_else(|| format!("Spotify has no track {id}."))
 }
 
 // Drop-in replacement search for unavailable (greyed-out) tracks
@@ -1263,6 +1299,160 @@ pub async fn suggest_replacement(
     Ok(best.map(|(_, s)| s))
 }
 
+// Bulk ISRC lookup by way of a scratch playlist
+
+/// The name the scratch playlist is created under.
+///
+/// Fixed rather than unique so that a run interrupted before it could tidy up leaves exactly
+/// one of these behind, and the next run finds and reuses it instead of accumulating them.
+pub(crate) const SCRATCH_PLAYLIST: &str = "Setlist — temporary, safe to delete";
+
+/// Find the scratch playlist, or make one.
+///
+/// Private, and named so a human who stumbles on it in their Spotify client knows what it is
+/// and that it can go.
+pub(crate) async fn scratch_playlist(state: &AppState, client_id: &str) -> Result<String, String> {
+    let mut url = format!("{API}/me/playlists?limit=50");
+    let mut pages = 0;
+    loop {
+        pagination_guard(&mut pages)?;
+        // `PlaylistObj`, matching what a pull reads this same endpoint as.
+        let page: Paging<PlaylistObj> = get_json(state, client_id, &url).await?;
+        if let Some(found) = page.items.iter().find(|p| p.name == SCRATCH_PLAYLIST) {
+            return Ok(found.id.clone());
+        }
+        match page.next {
+            Some(next) => url = next,
+            None => break,
+        }
+    }
+
+    let (st, body) = send_capture(
+        state,
+        client_id,
+        state
+            .http
+            .post(format!("{API}/me/playlists"))
+            .json(&serde_json::json!({
+                "name": SCRATCH_PLAYLIST,
+                "description": "Setlist uses this to look up track codes in bulk. Deleting it is safe.",
+                "public": false,
+            })),
+    )
+    .await?;
+    if !st.is_success() {
+        return Err(format!(
+            "Couldn't create the lookup playlist. {}",
+            plain_failure(st, &body)
+        ));
+    }
+    let created: PlaylistMeta = serde_json::from_str(&body).map_err(err)?;
+    Ok(created.id)
+}
+
+/// Stop following the scratch playlist, which is how Spotify deletes one.
+pub(crate) async fn drop_scratch_playlist(
+    state: &AppState,
+    client_id: &str,
+    pid: &str,
+) -> Result<(), String> {
+    let (st, body) = send_capture(
+        state,
+        client_id,
+        state
+            .http
+            .delete(format!("{}/followers", playlist_url(pid)?)),
+    )
+    .await?;
+    if st.is_success() {
+        return Ok(());
+    }
+    Err(format!(
+        "Couldn't remove the lookup playlist. {} It is called {SCRATCH_PLAYLIST:?} in your Spotify account and can be deleted by hand.",
+        plain_failure(st, &body)
+    ))
+}
+
+/// Read the ISRC and artists of every track `ids` names, 100 ids per write and 50 per read
+/// instead of one request per track.
+///
+/// Why this exists: Spotify removed the batch track read for development-mode apps in
+/// February 2026, leaving one request per track against a daily quota that one real run put
+/// somewhere near 600. A decade of listening is twelve thousand releases, which at that rate
+/// is three weeks. Writing the ids into a playlist and reading the playlist back costs about
+/// thirty requests per thousand, because the playlist endpoints kept their batch sizes.
+///
+/// The answers come back positionally. Adds preserve the order of the `uris` array, so entry
+/// *i* of the playlist answers for id *i* — which matters because a read may hand back a
+/// relinked release instead of the one asked for, and `linked_from`, which used to say so,
+/// went in the same February change. Position survives relinking; a uri comparison would not.
+///
+/// It is therefore only sound while the playlist holds exactly what was put in it, and that
+/// is checked rather than assumed: a short read means the positions have shifted and the
+/// whole round is discarded. A wrong ISRC is worse than a missing one — it would file a play
+/// under another recording for good.
+///
+/// Returns one slot per id, `None` where Spotify had no code.
+pub(crate) async fn codes_via_playlist(
+    state: &AppState,
+    client_id: &str,
+    pid: &str,
+    ids: &[String],
+) -> Result<Vec<Option<TrackEntry>>, String> {
+    for id in ids {
+        if !is_spotify_id(id) {
+            return Err(format!("{id:?} is not a Spotify id."));
+        }
+    }
+    let items = format!("{}/items", playlist_url(pid)?);
+    let uris: Vec<String> = ids.iter().map(|id| format!("spotify:track:{id}")).collect();
+
+    // The first write is a PUT, which replaces whatever the previous round left behind; the
+    // rest append. The same shape as a push, for the same reason.
+    for (i, chunk) in uris.chunks(100).enumerate() {
+        let rb = if i == 0 {
+            state.http.put(&items)
+        } else {
+            state.http.post(&items)
+        };
+        let (st, body) = send_capture(
+            state,
+            client_id,
+            rb.json(&serde_json::json!({ "uris": chunk })),
+        )
+        .await?;
+        if !st.is_success() {
+            return Err(format!(
+                "Couldn't send a batch of ids for lookup. {}",
+                plain_failure(st, &body)
+            ));
+        }
+    }
+
+    // No `market`: it is what asks Spotify to relink, and nothing here needs `is_playable`.
+    let mut url = format!("{items}?limit=50");
+    let mut out: Vec<Option<TrackEntry>> = Vec::with_capacity(ids.len());
+    let mut pages = 0;
+    loop {
+        pagination_guard(&mut pages)?;
+        let page: Paging<PlaylistTrackObj> = get_json(state, client_id, &url).await?;
+        out.extend(page.items.into_iter().map(|e| e.item.map(entry_from)));
+        match page.next {
+            Some(next) => url = next,
+            None => break,
+        }
+    }
+
+    if out.len() != ids.len() {
+        return Err(format!(
+            "Staged {} ids for lookup and read {} back, so which answer belongs to which id is no longer known. Nothing was recorded for this batch.",
+            ids.len(),
+            out.len()
+        ));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1340,6 +1530,26 @@ mod tests {
                 "should have rejected {bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_failure_names_the_endpoint_it_came_from_and_not_the_query() {
+        assert_eq!(
+            endpoint("https://api.spotify.com/v1/tracks?market=from_token&ids=a,b,c"),
+            "/v1/tracks"
+        );
+        assert_eq!(
+            endpoint("https://api.spotify.com/v1/me/player"),
+            "/v1/me/player"
+        );
+        // Paging urls come back from Spotify rather than being built here, so they are the
+        // ones most likely to arrive in a shape this did not expect.
+        assert_eq!(
+            endpoint("https://api.spotify.com/v1/playlists/abc/tracks?offset=100&limit=50"),
+            "/v1/playlists/abc/tracks"
+        );
+        assert_eq!(endpoint("https://api.spotify.com"), "/");
+        assert_eq!(endpoint("not a url at all"), "/");
     }
 
     /// A local file has no catalog entry, and `bareId` on the frontend leaves its whole

@@ -47,6 +47,14 @@ verified it, not that the tests were run. Run `cargo fmt` before pushing so the 
 failure is off the table, and read your own Rust adversarially for the rest, because clippy
 with `-D warnings` is strict and every miss costs a full cycle.
 
+Two of those misses are cheap to avoid and neither shows up in `fmt`. **Append new items
+above the file's `#[cfg(test)]` block, not at the end of the file** — `items_after_test_module`
+is a lint, and a lint is a failed build here. And **dead code is one too**: a constant or
+helper left behind by a rewrite fails the build rather than warning. A pure module can be
+copied into a scratch crate with stubs for what it borrows from the rest of the crate and
+checked here in seconds — just don't filter `never used` out of that output as stub noise,
+which is how two dead constants reached CI.
+
 Lockfile bumps are the exception to all of that: cargo's resolver works here even though the
 compiler does not. `cargo update`, `cargo metadata --locked`, `cargo fetch --locked` and
 `cargo audit` only read `Cargo.lock`, so clearing an advisory is fully verifiable in-session.
@@ -143,7 +151,7 @@ Toolchain floors are enforced, not advisory: Node `^22.13 || ^24 || >=26` via `e
 `engine-strict` in `.npmrc` (20, 23 and 25 are each rejected by something), and Rust 1.88 via
 `rust-version`.
 
-## Three traps that cost real time
+## Four traps that cost real time
 
 **A unit test that constructs `AppState` kills the whole test binary.** `AppState::new()` builds
 a `reqwest::Client`, and referencing that path from a test makes the binary fail to start with
@@ -158,6 +166,24 @@ never pulled into the program. `ci.yml`'s `frontend` job runs on ubuntu and cann
 0.2.6's *release* caught it, on `windows-latest`, after the bump had already merged. A green
 `lint:web` here says nothing about Windows. `src/fileNames.test.ts` is the guard that does run
 here; keep names distinct rather than relying on noticing.
+
+**Spotify removed endpoints this app used, and the reference pages still document them.**
+Setlist is a development-mode app and cannot stop being one: since May 2025 Spotify only
+accepts quota-extension applications from organisations, against a 250,000 monthly-user bar.
+Development-mode apps lost a pile of endpoints in the February 2026 changes (9 March 2026 for
+apps that already existed), and the per-endpoint reference pages were not updated to match —
+`get-several-tracks` still documents its 50-id maximum. **Check the changelog, not the
+reference page**, before building on any endpoint:
+`developer.spotify.com/documentation/web-api/references/changes/<month>-<year>` and the
+February 2026 migration guide. What bit here: `GET /tracks` (fifty ids at once) is gone, and
+its replacement is `GET /tracks/{id}`, one request per track at 150ms apart — which turned the
+ISRC backfill from a few hundred requests into a job that has to be resumable.
+`GET /artists/{id}/top-tracks` is gone with no replacement, which is why there is no "add from
+artist". `GET /playlists/{id}/tracks` is gone in favour of `/items`, which this app already
+used. `external_ids` was listed as removed from the track object in February and **reverted in
+March**, so ISRCs are still returned — the two changelogs have to be read together. A removed
+endpoint answers `403 Forbidden` with no explanation, so `get_json` names the endpoint in its
+error; a 403 naming one of these is the endpoint being gone, not a scope or token problem.
 
 **`lint:web` runs `--max-warnings 9`.** There are nine `react-hooks/exhaustive-deps` warnings and
 they are deliberate (each is a behavioural question about a stale memo — see the reasoning in
@@ -258,9 +284,9 @@ month. Frequency was never the constraint; what GitHub grants is.
 
 ### Frontend (`src/`)
 
-`api.ts` is the only module that calls `invoke` — the typed mirror of `lib.rs`. (The one other
-route in is `rateLimit.tsx`, which `listen`s for the cooldown event the backend emits rather
-than polling.) `Library.tsx` is the editor and still the largest file; four hooks carry its
+`api.ts` is the only module that calls `invoke` — the typed mirror of `lib.rs`. (Two modules
+`listen` for a backend event rather than polling: `rateLimit.tsx` for the cooldown, and
+`HistoryImport.tsx` for the ISRC fill's progress, which is thousands of requests long.) `Library.tsx` is the editor and still the largest file; four hooks carry its
 concerns: `usePlaylistDraft` (the edit lifecycle above), `usePlaylistLibrary` (the collection),
 `usePlaylistMetrics` (features, aggregates, outliers, goals) and `usePlaylistDoctor` (the
 cleanup checks). `prefs.ts` keeps
@@ -275,7 +301,9 @@ than a capital on purpose — see the Windows casing trap above). The bucketing 
 backend's: `history.rs` buckets by *local* day and hour deliberately (a UTC hour column answers
 "when do I listen" wrongly, and differently either side of a DST boundary) and sends counts, so
 the webview never holds the plays. The cost is that a machine which changes time zone wants a
-restart before the charts agree with it.
+restart before the charts agree with it — and that a play from a year spent in another zone is
+bucketed on the *current* offset, because no source records where you were. That one is settled
+as a documented limitation; the reasoning is on `RawPlay` and the alternatives were costed.
 
 What `historyStats.ts` owns is the drill-down: all time → a year (one bar per month) → a month
 → a week, with all-time showing weeks while they stay legible and years past that, because an

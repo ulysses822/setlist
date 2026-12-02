@@ -561,9 +561,15 @@ body {
 
 .top-row {
   display: grid;
-  /* Trailing 24px is the add button, matching .play-row — the top list serves the same job
-     of picking keepers out, so it gets the same affordance in the same place. */
-  grid-template-columns: 20px 1.5fr 1fr 160px 36px 130px 24px;
+  /* Leading 32px is the rank, trailing 24px the add button — the latter matching .play-row,
+     since the top list serves the same job of picking keepers out and gets the same
+     affordance in the same place.
+     The rank is 32px rather than 26 and the count 46px rather than 36 because both were
+     measured clipping at their own worst case: "100" needed 30px and a five-digit count 45.
+     A grid column truncates in silence and looks right in a screenshot, so the two that hold
+     numbers are sized for the largest number they can be asked to hold. The `fr` columns
+     absorb the difference and ellipsise, which is what they are for. */
+  grid-template-columns: 32px 20px 1.5fr 1fr 160px 46px 130px 24px;
   align-items: center;
   gap: 12px;
   padding: 5px 4px;
@@ -577,6 +583,30 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The row the list holds while the rollup is in flight. Same height as a real one, so the
+   songs land in space already reserved rather than growing the card once they arrive —
+   before this, the list rendered its "nothing here" line for the length of every fetch and
+   then replaced it, which read as a flash under the charts. Empty rather than a shimmer:
+   the wait is usually one or two frames, and something animating in that window is more
+   distracting than the gap it covers. */
+/* Each length bucket of the short-stream breakdown, kept on one line so the run of them
+   reads as a distribution rather than a list. */
+.short-bucket {
+  display: inline-block;
+  margin: 2px 10px 0 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.top-row-pending {
+  /* 29px measured against this stylesheet: 14px line box, 5px padding either side, and the
+     1px bottom border a real row carries. Guessing it cost 1px a row, which is 8px of growth
+     under the charts — the whole point is that nothing moves. */
+  height: 29px;
+  padding: 5px 4px;
+  box-sizing: border-box;
 }
 
 .top-artist {
@@ -594,6 +624,80 @@ body {
   height: 7px;
   border-radius: 999px;
   background: var(--accent);
+}
+
+/* A device row in a picker that was already open when the cooldown started. */
+.pb-dev-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The seek bar while the rate limit is in force: still a readout, no longer a control. */
+.pb-track.dead {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* Why something stopped, under the sentence that says it did, rather than spliced into it. */
+.status-reason {
+  display: block;
+  margin-top: 6px;
+  opacity: 0.85;
+}
+
+/* Detail a reader can take or leave. The step above it has to be readable in one line —
+   nobody reads two paragraphs before pressing a button — but the rest is still worth having
+   somewhere, and a disclosure is where it goes rather than the step's own text. */
+.more {
+  margin-top: 6px;
+}
+
+.more > summary {
+  cursor: pointer;
+  color: var(--muted);
+  width: fit-content;
+}
+
+.more > summary:hover {
+  color: var(--text);
+}
+
+.more[open] > summary {
+  margin-bottom: 6px;
+}
+
+.fill-progress {
+  margin: 10px 0 0;
+  display: grid;
+  gap: 6px;
+}
+
+/* Same shape as .top-bar, which is the other bar in the app. */
+.fill-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border-soft);
+  overflow: hidden;
+}
+
+.fill-bar i {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+.top-rank {
+  text-align: right;
+  color: var(--muted);
+  /* Tabular, so 9 and 10 put their last digit in the same place and the play buttons below
+     them stay in one line down the list. */
+  font-variant-numeric: tabular-nums;
+}
+
+.top-more {
+  margin-top: 8px;
 }
 
 .top-n {
@@ -1018,6 +1122,16 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* Fills the shell rather than shrinking onto its own content.
+     `.app` centres itself with `margin: 0 auto`, which is right in normal flow but means
+     something else here: auto margins on a flex item's cross axis override `align-items:
+     stretch`, so this stopped filling `.shell` and sized to its widest child instead. The
+     column then changed width whenever the content did, and since the margins recentre it,
+     the whole page slid sideways — 232px on the frame between the log being torn down and
+     the top-tracks rows arriving with text wide enough to push it back out. The width is
+     explicit so the column is the shell's to decide, not the content's; `max-width` still
+     caps it and the auto margins still centre what is left over. */
+  width: 100%;
 }
 
 /* ---- Library (two-pane) ---- */
@@ -3389,8 +3503,19 @@ button.status-badge:hover {
   transition: color 0.12s ease;
 }
 
-.pb-btn:hover {
+.pb-btn:hover:not(:disabled) {
   color: var(--text);
+}
+
+/* Opacity rather than a colour, as `.btn:disabled` does. These buttons do not share one
+   colour — the play button and a remote device button each set their own — so dimming is
+   the only rule that reads the same on all of them, and it cannot land a dark glyph on a
+   dark bar the way a fixed colour did. Without any of this the transport kept its colour
+   and its pointer while the rate limit was in force, and the only sign it had stopped
+   working was that clicking did nothing. */
+.pb-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .pb-btn .ico {
@@ -3407,7 +3532,7 @@ button.status-badge:hover {
   color: var(--on-accent);
 }
 
-.pb-btn.play:hover {
+.pb-btn.play:hover:not(:disabled) {
   color: var(--on-accent);
   filter: brightness(1.08);
 }

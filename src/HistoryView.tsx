@@ -28,6 +28,31 @@ const PAGE = 500;
  *  count under the box still feels like it is tracking the keys. */
 const FILTER_DEBOUNCE_MS = 200;
 
+// Built once and reused. Each row formats its timestamp twice, and a full window is 500 rows,
+// so `toLocaleString(undefined, {...})` — which builds a fresh Intl.DateTimeFormat per call,
+// the options literal being a new object every time — cost 27ms of every render of the list
+// against 1ms through these. That is not only the switch into the tab: the rows re-render on
+// every playback poll, because each one asks the player whether it is the playing track.
+//
+// Locale and zone are read at module load; see the same note in `historyStats.ts`.
+// Spelled out rather than left to `dateStyle`/`timeStyle`, because these are the options a
+// bare `toLocaleString()` defaults to and the tooltip should read exactly as it did.
+const fmtExact = new Intl.DateTimeFormat(undefined, {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+});
+const fmtRow = new Intl.DateTimeFormat(undefined, {
+  year: "2-digit",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 type Scope = "all" | "outside";
 type View = "log" | "charts";
 
@@ -349,14 +374,8 @@ export default function HistoryView() {
                   >
                     {/* The year is in there because an imported log runs to years, and
                         "3 Mar 10:30" names ten different plays once it does. */}
-                    <span className="play-when" title={new Date(p.played_at).toLocaleString()}>
-                      {new Date(p.played_at).toLocaleString(undefined, {
-                        year: "2-digit",
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                    <span className="play-when" title={fmtExact.format(new Date(p.played_at))}>
+                      {fmtRow.format(new Date(p.played_at))}
                     </span>
                     <RowPlayButton
                       trackId={p.track_id}
@@ -376,7 +395,12 @@ export default function HistoryView() {
                       <span />
                     )}
                     <AddToPlaylist
-                      trackId={p.track_id}
+                      track={{
+                        id: p.track_id,
+                        isrc: p.isrc,
+                        title: p.title,
+                        artists: p.artists,
+                      }}
                       disabled={isLocalTrack(p.track_id)}
                       onDone={(name, added) => {
                         setStaged((s) => new Set(s).add(bareId(p.track_id)));

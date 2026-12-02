@@ -1,3 +1,4 @@
+import { RATE_LIMITED } from "./rateLimit";
 // Global status dashboard: a "git status across all playlists" overview. One row per
 // playlist with badges for unpushed edits, drift (Spotify changed under you), and lint
 // issues (duplicates / unavailable tracks). A launcher, not a dead-end report — every row
@@ -128,7 +129,7 @@ export default function StatusView({
             disabled={busy || driftScan !== null || blocked || remoteCount === 0}
             title={
               blocked
-                ? "Paused — Spotify's rate limit is in force"
+                ? RATE_LIMITED
                 : `Check each playlist against Spotify (${remoteCount} lightweight request${
                     remoteCount === 1 ? "" : "s"
                   }, one per playlist)`

@@ -11,6 +11,7 @@ import {
 import { api, type DeviceInfo, type RemotePlayback } from "./api";
 import type { SpotifyPlayer, SpotifyWebPlaybackState } from "./spotify-sdk";
 import { bareId } from "./metricsCalc";
+import { RATE_LIMITED, useRateLimit } from "./rateLimit";
 
 // The `any`s below are all Spotify's Web Playback SDK. It's loaded from their CDN at runtime
 // rather than installed, ships no type definitions, and isn't in package.json — so `window.Spotify`
@@ -621,6 +622,14 @@ const IcoVolume = ({ level }: { level: number }) => (
 
 export function PlaybackBar() {
   const player = usePlayer();
+  // Every transport control here reaches Spotify: on a remote device each one is a
+  // `playerCommand`, and the device picker is two calls of its own. During a cooldown they
+  // would each earn a refusal and, worse, look like the bar had frozen. What stays live is
+  // the half that costs nothing — what is playing, and where it has got to.
+  //
+  // Volume is deliberately not among them. It drives the local SDK and never leaves the
+  // machine, so there is nothing for a rate limit to object to.
+  const { blocked } = useRateLimit();
   const [pickerOpen, setPickerOpen] = useState(false);
   const volume = player?.volume ?? 0.8;
   const setVolume = player?.setVolume;
@@ -684,25 +693,48 @@ export function PlaybackBar() {
           </div>
           <div className="pb-center">
             <div className="pb-controls">
-              <button className="pb-btn" onClick={prev} title="Previous">
+              <button
+                className="pb-btn"
+                onClick={prev}
+                disabled={blocked}
+                title={blocked ? RATE_LIMITED : "Previous"}
+              >
                 <IcoPrev />
               </button>
-              <button className="pb-btn play" onClick={toggle} title="Play/Pause">
+              <button
+                className="pb-btn play"
+                onClick={toggle}
+                disabled={blocked}
+                title={blocked ? RATE_LIMITED : "Play/Pause"}
+              >
                 {state.paused ? <IcoPlay /> : <IcoPause />}
               </button>
-              <button className="pb-btn" onClick={next} title="Next">
+              <button
+                className="pb-btn"
+                onClick={next}
+                disabled={blocked}
+                title={blocked ? RATE_LIMITED : "Next"}
+              >
                 <IcoNext />
               </button>
             </div>
             <div className="pb-seek">
               <span className="pb-time">{fmt(state.position)}</span>
+              {/* Still drawn and still moving while blocked — it is the readout, and the
+                  position comes from state the player already holds. Only the click is
+                  gone, because a seek is a command like any other. */}
               <div
-                className="pb-track"
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const ratio = (e.clientX - rect.left) / rect.width;
-                  seek(Math.max(0, Math.min(1, ratio)) * state.duration);
-                }}
+                className={"pb-track" + (blocked ? " dead" : "")}
+                title={blocked ? RATE_LIMITED : undefined}
+                onClick={
+                  blocked
+                    ? undefined
+                    : (e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const ratio = (e.clientX - rect.left) / rect.width;
+                        seek(Math.max(0, Math.min(1, ratio)) * state.duration);
+                      }
+                }
               >
                 <div
                   className="pb-fill"
@@ -730,7 +762,8 @@ export function PlaybackBar() {
             <div className="pb-devwrap">
               <button
                 className={"pb-btn pb-dev-btn" + (remoteName ? " remote" : "")}
-                title="Choose playback device"
+                disabled={blocked}
+                title={blocked ? RATE_LIMITED : "Choose playback device"}
                 aria-label="Choose playback device"
                 onClick={() => {
                   if (!pickerOpen) void refreshDevices();
@@ -753,6 +786,10 @@ export function PlaybackBar() {
                         <button
                           key={d.id}
                           className={"pb-dev-item" + (d.is_active ? " active" : "")}
+                          // The button above cannot open the picker while blocked, but a
+                          // picker already open when the cooldown started stays open.
+                          disabled={blocked}
+                          title={blocked ? RATE_LIMITED : undefined}
                           onClick={() => {
                             setPickerOpen(false);
                             void transferTo(d.id);

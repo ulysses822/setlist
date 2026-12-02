@@ -1,3 +1,4 @@
+import { RATE_LIMITED } from "./rateLimit";
 import { fmtDuration } from "./format";
 import { bareId } from "./metricsCalc";
 import { type Doctor } from "./usePlaylistDoctor";
@@ -99,11 +100,7 @@ export default function IssuesStrip({ doctor, blocked }: IssuesStripProps) {
                         className="btn ghost small"
                         disabled={blocked || r === "loading"}
                         onClick={() => void doctor.findReplacement(u)}
-                        title={
-                          blocked
-                            ? "Spotify search paused — rate-limited"
-                            : "Look for a playable stand-in"
-                        }
+                        title={blocked ? RATE_LIMITED : "Look for a playable stand-in"}
                       >
                         {r === "loading"
                           ? "Searching…"

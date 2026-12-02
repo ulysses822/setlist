@@ -321,6 +321,24 @@ fn history_import(
     history::import::run(&data_dir, std::path::Path::new(dir), apply)
 }
 
+/// Fill in the ISRCs the log is missing, so imported plays join the library the way logged
+/// ones do.
+///
+/// Not part of the import: it needs Spotify and the import deliberately doesn't, so that a
+/// merge works offline and cannot half-finish against a rate limit. Run after an import, and
+/// again whenever one adds plays of releases the log hasn't seen.
+#[tauri::command]
+async fn history_fill_codes(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<history::codes::Report, String> {
+    let cfg = config::load(&app)?;
+    let data_dir = config::resolve_data_dir(&cfg)?;
+    let staging = config::staging_dir(&data_dir)?;
+    let client_id = require_client_id(&app)?;
+    history::codes::run(&app, &state, &client_id, &data_dir, &staging).await
+}
+
 /// Open an external page in the default browser. Restricted to the hosts the Setup screen
 /// links to — the app deliberately doesn't ship a general-purpose URL opener.
 #[tauri::command(async)]
@@ -563,16 +581,6 @@ async fn album_tracks(
     spotify::album_tracks(&state, require_client_id(&app)?, album_id).await
 }
 
-/// An artist's top tracks in this market, as playlist entries.
-#[tauri::command]
-async fn artist_top_tracks(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    artist_id: String,
-) -> Result<Vec<TrackEntry>, String> {
-    spotify::artist_top_tracks(&state, require_client_id(&app)?, artist_id).await
-}
-
 /// Read one catalog track as a playlist entry — what "add the song that's playing" adds.
 /// Spotify is asked rather than the webview trusted, so the entry carries the ISRC and
 /// playability a pulled track has.
@@ -788,6 +796,7 @@ pub fn run() {
             history_page,
             history_top,
             history_import,
+            history_fill_codes,
             open_external,
             rate_limit_status,
             spotify_login,
@@ -816,7 +825,6 @@ pub fn run() {
             search_local_tracks,
             search_catalog,
             album_tracks,
-            artist_top_tracks,
             track_entry,
             suggest_replacement,
             push_playlist,

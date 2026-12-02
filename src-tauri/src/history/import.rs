@@ -43,10 +43,16 @@ struct ExportRecord {
 
 /// A line of the log, in the field order the poller writes so a merged file stays uniform.
 ///
-/// `isrc` is always null here: the export has no ISRC, which costs the in-library join its
-/// middle test (the one that matches another release of the same recording) for imported
-/// plays. Id and name still apply, and a later pass could fill the codes in from
-/// `/v1/tracks` — but a wrong ISRC would be worse than none, so nothing is guessed.
+/// `isrc` is always null here, because the export has no ISRC field to copy and a guessed
+/// code would be worse than none. `codes.rs` is the later pass that fills them in from
+/// `/v1/tracks`, and it is a separate step on purpose: a merge works offline and cannot
+/// half-finish against a rate limit, which is the property worth keeping on the writer of
+/// the one file Spotify cannot regenerate.
+///
+/// `artists` is thinner than a logged play's for the same reason it is worth running that
+/// pass: the export carries one *album* artist where `recently-played` carries the full
+/// track list, so anything with a guest on it reads differently from the playlist holding
+/// it. Until the codes land, an imported play joins the library on its id alone.
 #[derive(Serialize)]
 struct LogOut {
     track_id: String,
@@ -60,11 +66,23 @@ struct LogOut {
 /// return it, so importing it would add plays the poller never could and inflate every count
 /// in the History tab against its own past.
 ///
-/// Thirty seconds is Spotify's documented threshold, not a measured one. The overlap between
-/// the export and the plays the poller already logged is what tests it: run the import as a
-/// dry run first and read `new_inside_covered_range`, which counts plays the export has
-/// inside the window the poller covered. If the threshold is right that number is small; if
-/// it is wrong, raising or lowering this is what fixes it.
+/// Thirty seconds is Spotify's documented threshold for a stream counting, and the endpoint
+/// documents nothing at all — but it has now been measured against one real export and a
+/// real log, and it holds. Don't lower it on the strength of `short_already_logged` alone.
+///
+/// That log held 155 streams shorter than this, which reads at first like the cut-off being
+/// wrong. The breakdown by length says otherwise. Inside the span the poller covered, the
+/// share of short streams it logged runs 2.8% at 0-5s, 4.9%, 4.0%, 6.9%, 11.8%, 7.8% at
+/// 25-30s — a drift, not a cliff. The same poller logged 83% of the streams over thirty
+/// seconds, so if the endpoint returned short ones at all, those buckets would read near 83%
+/// too. They do not, which means short streams are being excluded before the endpoint sees
+/// them and the 155 are leakage — most likely fragments, since pausing and resuming a track
+/// writes several export records for one listen and only one of them need share the log's
+/// timestamp.
+///
+/// What lowering it would cost: inside that span, 3,783 short streams for ~32 real plays the
+/// poller missed. Under 1% signal. Across the whole export, ~57,000 junk rows to recover
+/// perhaps 2,800 plays, against 86,550 genuine ones.
 const MIN_MS_PLAYED: u64 = 30_000;
 
 /// Sort key for a log line that carries no readable timestamp, chosen to sort after every
@@ -88,6 +106,25 @@ pub struct Report {
     pub skipped_not_track: usize,
     /// Streams under `MIN_MS_PLAYED`.
     pub skipped_short: usize,
+    /// Short streams by five-second bucket (0-5s, 5-10s, ... 25-30s), counted twice: those
+    /// the log holds, and those it does not but which fall inside the span it covers.
+    ///
+    /// Where the real floor is. Outside that span the poller did not exist, so a missing
+    /// play says nothing; inside it, the poller caught most of what the endpoint returned.
+    /// So a bucket above the floor should be mostly logged and one below it barely at all,
+    /// and the length where that flips is the threshold. `short_already_logged` says the
+    /// current one is wrong; this says what to replace it with.
+    pub short_logged_by_5s: [usize; 6],
+    pub short_unlogged_in_span_by_5s: [usize; 6],
+    /// Of those, how many the log already holds.
+    ///
+    /// The test for `MIN_MS_PLAYED`, and the only one available: the threshold is a guess at
+    /// what `recently-played` does, Spotify documents no such rule for that endpoint, and the
+    /// poller's own log is the only record of what it actually returned. A short stream the
+    /// log holds is one `recently-played` gave us, so the filter is throwing away plays the
+    /// tab already counts and the imported years will read quieter than the polled ones.
+    /// Zero means the threshold matches what the poller saw.
+    pub short_already_logged: usize,
     /// Records whose timestamp will not parse, or falls outside the plausible window.
     pub skipped_unparsable: usize,
     /// Export records the log already holds, matched on song and exact timestamp.
@@ -132,6 +169,18 @@ fn to_second(ts: &str) -> Option<String> {
         return None;
     }
     Some(when.to_utc().format("%Y-%m-%dT%H:%M:%SZ").to_string())
+}
+
+/// Whether a timestamp falls between the log's first and last play.
+///
+/// Not the same as the poller having been watching then — it runs a few times a day — but
+/// outside this span it was not running at all, so a play's absence from the log only means
+/// anything inside it.
+fn in_covered_span(existing: &Existing, at: &str) -> bool {
+    match (existing.earliest.as_deref(), existing.latest.as_deref()) {
+        (Some(lo), Some(hi)) => at >= lo && at <= hi,
+        _ => false,
+    }
 }
 
 /// Seconds between two already-normalised timestamps, or None if either will not parse.
@@ -245,6 +294,9 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
         records: 0,
         skipped_not_track: 0,
         skipped_short: 0,
+        short_logged_by_5s: [0; 6],
+        short_unlogged_in_span_by_5s: [0; 6],
+        short_already_logged: 0,
         skipped_unparsable: 0,
         duplicates: 0,
         new_plays: 0,
@@ -272,6 +324,18 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
             };
             if rec.ms_played < MIN_MS_PLAYED {
                 r.skipped_short += 1;
+                // Checked here rather than after the threshold, because the point is exactly
+                // the records the threshold removes: if the poller logged this stream, the
+                // endpoint returned it and the threshold is wrong about what counts.
+                if let Some(at) = to_second(&rec.ts) {
+                    let bucket = ((rec.ms_played / 5_000) as usize).min(5);
+                    if existing.keys.contains(&key(uri, &at)) {
+                        r.short_already_logged += 1;
+                        r.short_logged_by_5s[bucket] += 1;
+                    } else if in_covered_span(&existing, &at) {
+                        r.short_unlogged_in_span_by_5s[bucket] += 1;
+                    }
+                }
                 continue;
             }
             let Some(at) = to_second(&rec.ts) else {
@@ -285,11 +349,8 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
             }
 
             r.new_plays += 1;
-            if let (Some(lo), Some(hi)) = (existing.earliest.as_deref(), existing.latest.as_deref())
-            {
-                if at.as_str() >= lo && at.as_str() <= hi {
-                    r.new_inside_covered_range += 1;
-                }
+            if in_covered_span(&existing, &at) {
+                r.new_inside_covered_range += 1;
             }
             if let Some(times) = existing.by_song.get(&k.0) {
                 if times
@@ -333,9 +394,6 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
 ///
 /// A stable sort, so a play the log already held keeps its position relative to another with
 /// the same timestamp, and the poller's own ordering survives the rewrite untouched.
-///
-/// Written beside the log and renamed over it. A log half-written by a crash would be worse
-/// than no import, and rename is the one filesystem operation that cannot leave that state.
 fn write_merged(
     path: &Path,
     existing: Vec<(String, String)>,
@@ -350,17 +408,7 @@ fn write_merged(
         out.push_str(line);
         out.push('\n');
     }
-
-    let dir = path
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
-    let tmp = path.with_extension("jsonl.importing");
-    std::fs::write(&tmp, out).map_err(|e| format!("Couldn't write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("Couldn't replace {}: {e}", path.display())
-    })
+    crate::history::replace_log(path, &out)
 }
 
 #[cfg(test)]
@@ -483,6 +531,76 @@ mod tests {
         let r = run(&d, &e, true).unwrap();
         assert_eq!(r.skipped_short, 1);
         assert_eq!(r.new_plays, 0);
+        cleanup(&d);
+    }
+
+    /// Whether `recently-played` returns a stream under the threshold is undocumented —
+    /// Spotify's reference for that endpoint says nothing about a minimum, and the poller's
+    /// own log is the only evidence of what it really returned. So the dry run counts the
+    /// short records the log already holds: each one is a play the endpoint did return and
+    /// the threshold is discarding.
+    #[test]
+    fn a_short_stream_the_log_already_holds_is_counted_against_the_threshold() {
+        let (d, e) = fixture(
+            "shortlogged",
+            // The poller logged this one, so `recently-played` returned it despite the
+            // stream being under MIN_MS_PLAYED.
+            "{\"track_id\":\"spotify:track:aaa\",\"played_at\":\"2024-03-01T10:00:00Z\",\"title\":\"One\",\"artists\":[\"A\"]}\n",
+            &[
+                rec("spotify:track:aaa", "2024-03-01T10:00:00Z", 4_000, "One"),
+                // A short one the log does not hold says nothing either way.
+                rec("spotify:track:bbb", "2024-03-01T11:00:00Z", 4_000, "Two"),
+            ],
+        );
+        let r = run(&d, &e, true).unwrap();
+        assert_eq!(r.skipped_short, 2);
+        assert_eq!(r.short_already_logged, 1);
+        // Still skipped, either way: this measures the threshold, it does not override it.
+        assert_eq!(r.new_plays, 0);
+        cleanup(&d);
+    }
+
+    /// The buckets are what a threshold gets chosen from, so they have to split the two
+    /// populations correctly: logged against not-logged-but-inside-the-span. A short stream
+    /// from before the poller existed belongs in neither — its absence says nothing.
+    #[test]
+    fn short_streams_are_bucketed_by_length_and_only_judged_inside_the_logs_span() {
+        let (d, e) = fixture(
+            "buckets",
+            // The span runs 10:00 to 12:00 on 2024-03-01.
+            "{\"track_id\":\"spotify:track:aaa\",\"played_at\":\"2024-03-01T10:00:00Z\",\"title\":\"A\",\"artists\":[]}\n{\"track_id\":\"spotify:track:zzz\",\"played_at\":\"2024-03-01T12:00:00Z\",\"title\":\"Z\",\"artists\":[]}\n",
+            &[
+                // Logged, 22s -> the 20-25s bucket.
+                rec("spotify:track:aaa", "2024-03-01T10:00:00Z", 22_000, "A"),
+                // Inside the span, not logged, 2s -> the 0-5s bucket.
+                rec("spotify:track:bbb", "2024-03-01T11:00:00Z", 2_000, "B"),
+                // Before the poller existed: counted as short, but in neither distribution.
+                rec("spotify:track:ccc", "2020-01-01T10:00:00Z", 2_000, "C"),
+            ],
+        );
+        let r = run(&d, &e, true).unwrap();
+        assert_eq!(r.skipped_short, 3);
+        assert_eq!(r.short_already_logged, 1);
+        assert_eq!(r.short_logged_by_5s, [0, 0, 0, 0, 1, 0]);
+        assert_eq!(r.short_unlogged_in_span_by_5s, [1, 0, 0, 0, 0, 0]);
+        cleanup(&d);
+    }
+
+    #[test]
+    fn a_threshold_that_matches_the_poller_counts_nothing_against_itself() {
+        let (d, e) = fixture(
+            "shortclean",
+            "{\"track_id\":\"spotify:track:aaa\",\"played_at\":\"2024-03-01T10:00:00Z\",\"title\":\"One\",\"artists\":[\"A\"]}\n",
+            &[
+                // The logged play, at full length: a duplicate, not evidence about the floor.
+                rec("spotify:track:aaa", "2024-03-01T10:00:00Z", 200_000, "One"),
+                rec("spotify:track:bbb", "2024-03-01T11:00:00Z", 4_000, "Two"),
+            ],
+        );
+        let r = run(&d, &e, true).unwrap();
+        assert_eq!(r.duplicates, 1);
+        assert_eq!(r.skipped_short, 1);
+        assert_eq!(r.short_already_logged, 0);
         cleanup(&d);
     }
 

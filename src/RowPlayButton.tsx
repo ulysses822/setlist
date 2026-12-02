@@ -11,6 +11,7 @@
 // pause glyph renders differently in every font that has one, and several don't.
 
 import { IcoPause, IcoPlay, useNowPlaying } from "./player";
+import { RATE_LIMITED, useRateLimit } from "./rateLimit";
 
 interface Props {
   /** The uri or bare id of this row's track. Matched the relink-aware way. */
@@ -33,16 +34,21 @@ export default function RowPlayButton({
   className = "lib-play",
 }: Props) {
   const player = useNowPlaying();
+  // Starting a row, and toggling one, both reach Spotify — through `playerPlay` for a row
+  // that isn't current, and through the Connect command path whenever playback is on
+  // another device. So a cooldown stops these the way it stops every other call, and says
+  // so rather than leaving a button that looks live and does nothing.
+  const { blocked } = useRateLimit();
   const current = player?.isPlaying(trackId) ?? false;
   const paused = player?.playing?.paused ?? true;
-  const label = current ? (paused ? "Resume" : "Pause") : title;
+  const label = blocked ? RATE_LIMITED : current ? (paused ? "Resume" : "Pause") : title;
 
   return (
     <button
       className={className}
       title={label}
-      aria-label={label}
-      disabled={disabled}
+      aria-label={blocked ? "Playback paused — Spotify rate limit" : label}
+      disabled={disabled || blocked}
       onClick={() => (current ? player?.toggle() : onPlay())}
     >
       {current && !paused ? <IcoPause /> : <IcoPlay />}
