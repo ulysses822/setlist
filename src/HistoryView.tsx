@@ -17,7 +17,7 @@ import { api, type HistoryPage, type HistorySummary } from "./api";
 import HistoryCharts from "./HistoryCharts";
 import type { Selection } from "./historyStats";
 import { bareId, isLocalTrack } from "./metricsCalc";
-import { geometry, pageSize, watchFrames } from "./perfProbe"; // TEMPORARY
+import { geometry, inputLatency, pageSize, watchFrames } from "./perfProbe"; // TEMPORARY
 import { useNowPlaying } from "./player";
 import RowPlayButton from "./RowPlayButton";
 
@@ -130,8 +130,9 @@ export default function HistoryView() {
     setFilterState(v);
     setOffsetState(0);
   };
-  const setView = (v: View) => {
+  const setView = (v: View, e?: { timeStamp: number }) => {
     // TEMPORARY
+    if (e) inputLatency(e, `${view} -> ${v}`);
     geometry(`before ${view} -> ${v}`);
     watchFrames(`${view} -> ${v}, PAGE=${PAGE}, rows=${page?.rows.length ?? 0}`);
     requestAnimationFrame(() => requestAnimationFrame(() => geometry(`after -> ${v}`)));
@@ -261,13 +262,13 @@ export default function HistoryView() {
           <div className="lib-sort history-views">
             <button
               className={`seg ${view === "log" ? "active" : ""}`}
-              onClick={() => setView("log")}
+              onClick={(e) => setView("log", e)}
             >
               Log
             </button>
             <button
               className={`seg ${view === "charts" ? "active" : ""}`}
-              onClick={() => setView("charts")}
+              onClick={(e) => setView("charts", e)}
             >
               Charts
             </button>

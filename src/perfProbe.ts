@@ -37,6 +37,7 @@ export function startPerfProbe(): void {
       }
     }).observe({ type: "long-animation-frame", buffered: true });
     console.log(`[probe] long-animation-frame observer on, reporting frames over ${LOAF_MIN_MS}ms`);
+    startFrameMonitor();
   } catch {
     // Older WebView2 has no LoAF. Fall back to long tasks, which lack script attribution
     // but still say whether the main thread was blocked and for how long.
@@ -45,8 +46,10 @@ export function startPerfProbe(): void {
         for (const e of list.getEntries()) console.log(`[longtask] ${e.duration.toFixed(0)}ms`);
       }).observe({ entryTypes: ["longtask"] });
       console.log("[probe] no long-animation-frame support; using longtask instead");
+      startFrameMonitor();
     } catch {
       console.log("[probe] neither long-animation-frame nor longtask is available here");
+      startFrameMonitor();
     }
   }
 }
@@ -61,10 +64,41 @@ export function startPerfProbe(): void {
  * after the click each one landed, so a hitch can be placed against what else happened.
  */
 const WATCH_MS = 1000;
+/** How far back before the click to report. A hitch that delays the click itself happens
+ *  before any handler runs, so it can only be seen by having watched all along. */
+const LOOKBACK_MS = 600;
 /** Anything past this is a frame missed at 60Hz, with room for jitter. */
 const GAP_MS = 25;
 
 let marks: { label: string; at: number }[] = [];
+
+/** Every frame since the app started, trimmed to what the lookback needs. Running the loop
+ *  continuously is the only way to see the frames before a click — the cost is that the page
+ *  never idles while the probe is in, which is one more reason this is temporary. */
+const ring: number[] = [];
+const RING_MAX = 300;
+
+function startFrameMonitor(): void {
+  const tick = (now: number) => {
+    ring.push(now);
+    if (ring.length > RING_MAX) ring.shift();
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+/**
+ * How long the click waited before its handler got to run.
+ *
+ * `timeStamp` is when the input actually happened, on the same clock as `performance.now()`,
+ * so the difference is everything in between: the main thread finishing whatever it was
+ * doing, then dispatch. Every other number this session was taken from inside the handler,
+ * which is to say after this delay had already been spent.
+ */
+export function inputLatency(e: { timeStamp: number }, label: string): void {
+  const waited = performance.now() - e.timeStamp;
+  console.log(`[input] ${label}: handler started ${waited.toFixed(1)}ms after the click landed`);
+}
 
 /** Note something that happened during a watch — an IPC resolving, a state landing. */
 export function mark(label: string): void {
@@ -74,32 +108,28 @@ export function mark(label: string): void {
 export function watchFrames(label: string): void {
   const t0 = performance.now();
   marks = [];
-  const frames: number[] = [];
-  const tick = (now: number) => {
-    frames.push(now);
-    if (now - t0 < WATCH_MS) requestAnimationFrame(tick);
-    else report();
-  };
-  const report = () => {
+  window.setTimeout(() => {
+    const window_ = ring.filter((f) => f >= t0 - LOOKBACK_MS && f <= t0 + WATCH_MS);
     const gaps: string[] = [];
-    for (let i = 1; i < frames.length; i++) {
-      const d = frames[i] - frames[i - 1];
-      if (d >= GAP_MS) gaps.push(`${d.toFixed(0)}ms gap at +${(frames[i] - t0).toFixed(0)}ms`);
+    for (let i = 1; i < window_.length; i++) {
+      const d = window_[i] - window_[i - 1];
+      if (d >= GAP_MS) {
+        const at = window_[i] - t0;
+        gaps.push(`${d.toFixed(0)}ms gap ${at < 0 ? `${at.toFixed(0)}ms BEFORE` : `at +${at.toFixed(0)}ms`}`);
+      }
     }
-    const deltas = frames.slice(1).map((f, i) => f - frames[i]);
+    const deltas = window_.slice(1).map((f, i) => f - window_[i]);
     const median = deltas.length
       ? deltas.slice().sort((a, b) => a - b)[Math.floor(deltas.length / 2)].toFixed(1)
       : "?";
     console.log(
-      `[frames] ${label} · ${frames.length} frames in ${WATCH_MS}ms · median ${median}ms` +
-        ` · first frame +${(frames[0] - t0).toFixed(1)}ms` +
-        (gaps.length ? `\n         GAPS: ${gaps.join(" | ")}` : "\n         no gaps over " + GAP_MS + "ms") +
+      `[frames] ${label} · ${window_.length} frames across ${LOOKBACK_MS}ms before + ${WATCH_MS}ms after · median ${median}ms` +
+        (gaps.length ? `\n         GAPS: ${gaps.join(" | ")}` : `\n         no gaps over ${GAP_MS}ms either side`) +
         (marks.length
           ? `\n         marks: ${marks.map((m) => `${m.label} +${(m.at - t0).toFixed(0)}ms`).join(" | ")}`
           : "")
     );
-  };
-  requestAnimationFrame(tick);
+  }, WATCH_MS + 50);
 }
 
 /** Page geometry, to catch a scrollbar appearing or vanishing across the switch. */
