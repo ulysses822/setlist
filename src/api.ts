@@ -456,7 +456,7 @@ export const api = {
   // takes a few seconds for a long album — the album's own listing carries no ISRCs.
   albumTracks: (albumId: string) => invoke<TrackEntry[]>("album_tracks", { albumId }),
   /**
-   * Read one catalog track as a playlist entry, by bare track id. Asks Spotify rather than
+   * Read one catalog track as a playlist entry, by uri or bare id. Asks Spotify rather than
    * assembling the entry here, so an added track carries the ISRC the duplicate checks need
    * — the player's own state doesn't know it.
    */

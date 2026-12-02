@@ -626,6 +626,13 @@ body {
   background: var(--accent);
 }
 
+/* Why something stopped, under the sentence that says it did, rather than spliced into it. */
+.status-reason {
+  display: block;
+  margin-top: 6px;
+  opacity: 0.85;
+}
+
 /* Detail a reader can take or leave. The step above it has to be readable in one line —
    nobody reads two paragraphs before pressing a button — but the rest is still worth having
    somewhere, and a disclosure is where it goes rather than the step's own text. */

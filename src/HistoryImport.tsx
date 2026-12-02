@@ -354,8 +354,14 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                 `${codes.unresolved.toLocaleString()} had no code to give. `}
               {codes.stopped === null
                 ? "That is all of them. "
-                : `Stopped with ${codes.remaining.toLocaleString()} to go: ${codes.stopped} Run it again when you can — it carries on from here. `}
+                : `Stopped with ${codes.remaining.toLocaleString()} to go — run it again to carry on from here. `}
               Commit &amp; push your data repo to keep this.
+              {/* On its own line, and said once. Spliced mid-sentence it doubled the advice
+                  up — "try again in a few minutes" followed by "run it again when you can",
+                  and for a rate limit "try again in about 24 hours" followed by the same. */}
+              {codes.stopped !== null && (
+                <span className="status-reason">{codes.stopped}</span>
+              )}
             </>
           )}
         </p>

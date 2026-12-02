@@ -1100,9 +1100,16 @@ pub async fn track_entry(
     client_id: String,
     track_id: String,
 ) -> Result<TrackEntry, String> {
-    track_by_id(state, &client_id, &track_id)
+    // Either form in. Every caller of this holds a *uri* — the log records one, the player
+    // reports one — while the catalog path needs the bare id, and `is_spotify_id` rejects
+    // the colons rather than quietly truncating. Two call sites, and only one of them
+    // remembered to strip it, so the "+" on a history row answered `"spotify:track:…" is
+    // not a Spotify id` from the day it was written. Normalising here is what stops the
+    // third call site getting it wrong too.
+    let id = crate::track_id::bare_track_id(&track_id);
+    track_by_id(state, &client_id, id)
         .await?
-        .ok_or_else(|| format!("Spotify has no track {track_id}."))
+        .ok_or_else(|| format!("Spotify has no track {id}."))
 }
 
 // Drop-in replacement search for unavailable (greyed-out) tracks

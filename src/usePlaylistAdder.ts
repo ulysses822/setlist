@@ -6,7 +6,6 @@ import {
   type TrackEntry,
 } from "./api";
 import { appendMissing } from "./trackList";
-import { bareId } from "./metricsCalc";
 import { type Status } from "./usePlaylistDraft";
 
 /**
@@ -193,7 +192,7 @@ export function usePlaylistAdder({
       if (!tracks || addingPlaying) return;
       setAddingPlaying(true);
       try {
-        const entry = await api.trackEntry(bareId(uri));
+        const entry = await api.trackEntry(uri);
         // Re-checked rather than trusted from the button's disabled state: the fetch is a
         // round trip, and the track could have been added elsewhere while it was in flight.
         const { tracks: next, added } = appendMissing(tracks, [entry]);
