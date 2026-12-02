@@ -42,7 +42,7 @@ import { usePlaylistAdder } from "./usePlaylistAdder";
 import { useGit } from "./git";
 import { diffTracks } from "./playlistDiff";
 import TrackRow, { TRACK_MIME, type RowStatus } from "./TrackRow";
-import { useRateLimit } from "./rateLimit";
+import { RATE_LIMITED, useRateLimit } from "./rateLimit";
 
 type SidebarMode = "playlists" | "songs";
 
@@ -1084,6 +1084,7 @@ export default function Library() {
                     className="btn ghost small unfollow-btn"
                     onClick={unfollowArchivedAll}
                     disabled={blocked}
+                    title={blocked ? RATE_LIMITED : undefined}
                   >
                     Unfollow archived from Spotify
                   </button>
@@ -1263,7 +1264,12 @@ export default function Library() {
                 <button className="btn ghost" onClick={save} disabled={busyWriting || !dirty}>
                   {busy === "save" ? "Saving…" : "Save"}
                 </button>
-                <button className="btn" onClick={push} disabled={busyWriting || blocked}>
+                <button
+                  className="btn"
+                  onClick={push}
+                  disabled={busyWriting || blocked}
+                  title={blocked ? RATE_LIMITED : undefined}
+                >
                   {busy === "push" ? "Sending…" : "Send to Spotify"}
                 </button>
                 <div className="kebab">
@@ -1311,6 +1317,7 @@ export default function Library() {
                           <button
                             className="kebab-item"
                             disabled={blocked}
+                            title={blocked ? RATE_LIMITED : undefined}
                             onClick={() => {
                               setMenuOpen(false);
                               void refollow(selected!);
@@ -1322,6 +1329,7 @@ export default function Library() {
                         <button
                           className="kebab-item danger"
                           disabled={blocked}
+                          title={blocked ? RATE_LIMITED : undefined}
                           onClick={() => {
                             setMenuOpen(false);
                             if (current) setDeleteTarget(current);
@@ -1345,7 +1353,12 @@ export default function Library() {
                   {sync.remote_removed.length > 0 && ` −${sync.remote_removed.length} removed`}.
                 </span>
                 <span className="sb-actions">
-                  <button className="btn ghost small" onClick={pullRemote} disabled={blocked}>
+                  <button
+                    className="btn ghost small"
+                    onClick={pullRemote}
+                    disabled={blocked}
+                    title={blocked ? RATE_LIMITED : undefined}
+                  >
                     Refresh from Spotify
                   </button>
                   <button className="link" onClick={draftApi.dismissSync}>

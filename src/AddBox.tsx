@@ -3,6 +3,7 @@
 // `usePlaylistAdder` or the host, so this file holds no state and reads top to bottom.
 
 import { fmtDuration } from "./format";
+import { RATE_LIMITED } from "./rateLimit";
 import type { PlaylistAdder } from "./usePlaylistAdder";
 
 /** The playing song, once the host has decided it is one that could be added. */
@@ -35,12 +36,13 @@ export default function AddBox({
           aria-label="Search Spotify for a song or album"
           placeholder={
             blocked
-              ? "Spotify search paused — rate-limited"
+              ? "Search paused — Spotify rate limit"
               : "Search Spotify for a song or album…"
           }
           value={adder.query}
           onChange={(e) => adder.setQuery(e.target.value)}
           disabled={blocked}
+          title={blocked ? RATE_LIMITED : undefined}
         />
         {playing && (
           <button
@@ -48,9 +50,11 @@ export default function AddBox({
             onClick={() => void adder.addPlaying(playing.uri)}
             disabled={adder.addingPlaying || playingIsHere || blocked}
             title={
-              playingIsHere
-                ? `"${playing.trackName}" is already in this playlist`
-                : `Add "${playing.trackName}" to this playlist`
+              blocked
+                ? RATE_LIMITED
+                : playingIsHere
+                  ? `"${playing.trackName}" is already in this playlist`
+                  : `Add "${playing.trackName}" to this playlist`
             }
           >
             {adder.addingPlaying ? "Adding…" : "+ Playing song"}
@@ -87,6 +91,7 @@ export default function AddBox({
                   <button
                     className="result"
                     disabled={expanding != null || blocked}
+                    title={blocked ? RATE_LIMITED : undefined}
                     onClick={() => void adder.addAlbum(a.id, a.name)}
                   >
                     <span className="r-title">{a.name}</span>

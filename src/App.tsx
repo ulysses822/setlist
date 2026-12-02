@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, type PlaylistSummary, type ProbeStep, type Profile } from "./api";
 import Library from "./Library";
 import { PlaybackBar, usePlayer } from "./player";
-import { useRateLimit } from "./rateLimit";
+import { RATE_LIMITED, useRateLimit, useRateLimitSeconds } from "./rateLimit";
 import { GitChip, GitPanel, useGit } from "./git";
 import HistoryView from "./HistoryView";
 import HistoryImport from "./HistoryImport";
@@ -32,7 +32,8 @@ function Nav({
   setTab: (t: Tab) => void;
   connected: boolean;
 }) {
-  const { blocked, secondsLeft } = useRateLimit();
+  const { blocked } = useRateLimit();
+  const secondsLeft = useRateLimitSeconds();
   // Shown in the topbar rather than a tab's status line because it outlives any one action and
   // applies wherever you are: the goals you set in Library fail to save just as silently as the
   // hub repo you typed in Setup.
@@ -64,7 +65,7 @@ function Nav({
         {blocked && (
           <span
             className="ratelimit-chip"
-            title="Spotify's rate limit was hit. Actions that call Spotify are paused until this clears (retrying now would only extend the wait)."
+            title={RATE_LIMITED}
           >
             ⏳ Rate-limited · {fmtCooldown(secondsLeft)}
           </span>
@@ -503,6 +504,7 @@ function App() {
             className="btn"
             onClick={connect}
             disabled={busy !== null || blocked || clientId.trim() === ""}
+            title={blocked ? RATE_LIMITED : undefined}
           >
             {busy === "login" ? "Waiting for Spotify…" : "Connect Spotify"}
           </button>
@@ -521,6 +523,7 @@ function App() {
             className="btn ghost"
             onClick={listRemote}
             disabled={busy !== null || pullingId !== null || blocked || !connected}
+            title={blocked ? RATE_LIMITED : undefined}
           >
             {busy === "list" ? "Listing…" : "List my playlists"}
           </button>
@@ -528,6 +531,7 @@ function App() {
             className="btn"
             onClick={pull}
             disabled={busy !== null || pullingId !== null || blocked || !connected}
+            title={blocked ? RATE_LIMITED : undefined}
           >
             {busy === "pull" ? "Refreshing all…" : "Refresh all → JSON"}
           </button>
@@ -559,6 +563,7 @@ function App() {
                         className="btn ghost small"
                         onClick={() => pullOne(p)}
                         disabled={busy !== null || pullingId !== null || blocked}
+                        title={blocked ? RATE_LIMITED : undefined}
                       >
                         {pullingId === p.spotify_id ? "Refreshing…" : "Refresh"}
                       </button>
@@ -582,6 +587,7 @@ function App() {
           className="btn ghost"
           onClick={runProbe}
           disabled={busy !== null || blocked || !connected}
+          title={blocked ? RATE_LIMITED : undefined}
         >
           {busy === "probe" ? "Testing…" : "Test write access"}
         </button>

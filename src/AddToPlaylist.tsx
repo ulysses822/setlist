@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type LocalPlaylist } from "./api";
 import { addTrackToPlaylist, type AddableTrack } from "./stageAdd";
-import { useRateLimit } from "./rateLimit";
+import { RATE_LIMITED, useRateLimit } from "./rateLimit";
 
 interface Props {
   /** The row's own record of the song. Staged as-is; nothing is read back from Spotify. */
@@ -84,7 +84,7 @@ export default function AddToPlaylist({ track, disabled = false, onDone, onError
     <span className="row-add" ref={box}>
       <button
         className="lib-play add-btn"
-        title={blocked ? "Spotify paused — rate-limited" : "Add to a playlist"}
+        title={blocked ? RATE_LIMITED : "Add to a playlist"}
         aria-label="Add to a playlist"
         disabled={disabled || blocked || busy}
         onClick={toggle}

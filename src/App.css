@@ -626,6 +626,18 @@ body {
   background: var(--accent);
 }
 
+/* A device row in a picker that was already open when the cooldown started. */
+.pb-dev-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The seek bar while the rate limit is in force: still a readout, no longer a control. */
+.pb-track.dead {
+  cursor: default;
+  opacity: 0.55;
+}
+
 /* Why something stopped, under the sentence that says it did, rather than spliced into it. */
 .status-reason {
   display: block;
@@ -3491,8 +3503,19 @@ button.status-badge:hover {
   transition: color 0.12s ease;
 }
 
-.pb-btn:hover {
+.pb-btn:hover:not(:disabled) {
   color: var(--text);
+}
+
+/* Opacity rather than a colour, as `.btn:disabled` does. These buttons do not share one
+   colour — the play button and a remote device button each set their own — so dimming is
+   the only rule that reads the same on all of them, and it cannot land a dark glyph on a
+   dark bar the way a fixed colour did. Without any of this the transport kept its colour
+   and its pointer while the rate limit was in force, and the only sign it had stopped
+   working was that clicking did nothing. */
+.pb-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .pb-btn .ico {
@@ -3509,7 +3532,7 @@ button.status-badge:hover {
   color: var(--on-accent);
 }
 
-.pb-btn.play:hover {
+.pb-btn.play:hover:not(:disabled) {
   color: var(--on-accent);
   filter: brightness(1.08);
 }
