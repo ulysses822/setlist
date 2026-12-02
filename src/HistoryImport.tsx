@@ -295,19 +295,22 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           network, so the codes it cannot copy are filled in here instead — and the same pass
           fixes the poller's own early lines, which were written before it recorded a code. */}
       <div className="secret-step">
-        <code className="secret-name">Fill in missing track codes</code>
+        <code className="secret-name">Fill in missing track details</code>
         <span className="secret-help">
-          Stops imported plays showing as <em>not in a playlist</em> when you have already
-          filed them. Commit your data repo first.
+          Spotify&apos;s export leaves out the code that identifies a recording, and all but
+          one artist name. Without them the History tab can&apos;t tell which plays are already
+          in your playlists, and counts some songs twice. Commit your data repo first.
           <details className="more">
             <summary>How it works</summary>
-            Imported plays carry no recording code, so they match your playlists only on the
-            exact release you happened to play — which also splits one song into two rows in
-            the charts. This fills the codes in: from your playlists and your log where it
-            can, and from Spotify for the rest, briefly creating a private playlist called{" "}
-            <em>Setlist — temporary, safe to delete</em> to look them up in bulk.
+            A code names a recording; a track id only names one release of it. Without the
+            code, an imported play matches your playlists only on the exact release you
+            happened to play — so a song you filed years ago reads as{" "}
+            <em>not in a playlist</em>, and one song splits into two rows in the charts.
             <br />
-            Spotify&apos;s daily limit may stop it part way. It saves as it goes and the next
+            The details come from your playlists and your log where they can, and from
+            Spotify for the rest, which briefly creates a private playlist called{" "}
+            <em>Setlist — temporary, safe to delete</em> to look them up in bulk.
+            Spotify&apos;s daily limit may stop it part way; it saves as it goes and the next
             run carries on from there, so stopping costs nothing.
           </details>
         </span>
@@ -316,7 +319,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           onClick={fillCodes}
           disabled={busy !== null || dataDir.trim() === ""}
         >
-          {busy === "codes" ? "Asking Spotify…" : "Fill in codes"}
+          {busy === "codes" ? "Asking Spotify…" : "Fill in details"}
         </button>
       </div>
 
