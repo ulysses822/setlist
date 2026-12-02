@@ -132,6 +132,47 @@ export function watchFrames(label: string): void {
   }, WATCH_MS + 50);
 }
 
+/**
+ * Sample an element's geometry every frame across a switch and report the frames where it
+ * differed from where it settled.
+ *
+ * The heading was seen to move during the switch, which no timing measure would show: the
+ * frames are all on time, one of them just draws the page at a different width. This says
+ * how far it moved, on which frame, and what the widths were while it did.
+ */
+export function trackRect(selector: string, label: string, ms = 400): void {
+  const t0 = performance.now();
+  const seen: { at: number; x: number; w: number; appW: number; appClient: number }[] = [];
+  const sample = () => {
+    const el = document.querySelector(selector);
+    const app = document.querySelector(".app");
+    if (el && app) {
+      const r = el.getBoundingClientRect();
+      seen.push({
+        at: performance.now() - t0,
+        x: Math.round(r.x),
+        w: Math.round(r.width),
+        appW: (app as HTMLElement).offsetWidth,
+        appClient: (app as HTMLElement).clientWidth,
+      });
+    }
+    if (performance.now() - t0 < ms) requestAnimationFrame(sample);
+    else {
+      if (seen.length === 0) return console.log(`[rect] ${label}: ${selector} never found`);
+      const last = seen[seen.length - 1];
+      const odd = seen.filter((f) => f.x !== last.x || f.w !== last.w || f.appClient !== last.appClient);
+      console.log(
+        `[rect] ${label} · ${selector} settled at x=${last.x} w=${last.w} (.app ${last.appClient}/${last.appW})` +
+          (odd.length
+            ? `\n       MOVED on ${odd.length}/${seen.length} frames: ` +
+              odd.slice(0, 6).map((f) => `+${f.at.toFixed(0)}ms x=${f.x} w=${f.w} .app ${f.appClient}/${f.appW}`).join(" | ")
+            : `\n       held still across all ${seen.length} frames`)
+      );
+    }
+  };
+  requestAnimationFrame(sample);
+}
+
 /** Page geometry, to catch a scrollbar appearing or vanishing across the switch. */
 export function geometry(label: string): void {
   const d = document.documentElement;

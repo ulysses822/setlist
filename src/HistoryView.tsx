@@ -17,7 +17,7 @@ import { api, type HistoryPage, type HistorySummary } from "./api";
 import HistoryCharts from "./HistoryCharts";
 import type { Selection } from "./historyStats";
 import { bareId, isLocalTrack } from "./metricsCalc";
-import { geometry, inputLatency, pageSize, watchFrames } from "./perfProbe"; // TEMPORARY
+import { geometry, inputLatency, pageSize, trackRect, watchFrames } from "./perfProbe"; // TEMPORARY
 import { useNowPlaying } from "./player";
 import RowPlayButton from "./RowPlayButton";
 
@@ -135,6 +135,7 @@ export default function HistoryView() {
     if (e) inputLatency(e, `${view} -> ${v}`);
     geometry(`before ${view} -> ${v}`);
     watchFrames(`${view} -> ${v}, PAGE=${PAGE}, rows=${page?.rows.length ?? 0}`);
+    trackRect(".history-head h1", `${view} -> ${v}`);
     requestAnimationFrame(() => requestAnimationFrame(() => geometry(`after -> ${v}`)));
     remembered.view = v;
     setViewState(v);
