@@ -55,13 +55,28 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
 
   const checked = report !== null && !report.applied;
   const nothingToDo = report !== null && report.new_plays === 0;
-  // The two numbers that say whether the rules matched this export. Both should be small;
-  // either being large means the import would add plays the poller already had under another
-  // name or another second, so it's worth looking before writing.
-  const suspect =
-    report !== null &&
-    report.new_plays > 0 &&
-    (report.new_inside_covered_range > report.new_plays / 2 || report.near_duplicates > 0);
+  // Whether the import's two assumptions held, judged against this export.
+  //
+  // The first version of this warned on `new_inside_covered_range` being large or any
+  // near-miss at all, and both were wrong. That range is the span between the log's first
+  // and last play, not the hours the poller sampled — GitHub grants it a few runs a day, so
+  // plays in the gaps are genuinely missing and a big number there is what a working import
+  // looks like. And a single near-miss means nothing: on one real export, 11 of them sat
+  // beside 3,725 exact matches. Judged that way the warning fired hardest on a healthy
+  // import, which is the one moment it should have stayed quiet.
+  //
+  // What actually tests the timestamps is whether overlapping plays match to the second.
+  const overlap = report ? report.duplicates + report.near_duplicates : 0;
+  // Nothing matched exactly although the export covers ground the log holds: the key is
+  // matching nothing, and every overlapping play is about to be added a second time.
+  const noExactMatches =
+    report !== null && report.duplicates === 0 && report.new_inside_covered_range > 0;
+  // Enough near-misses relative to exact ones to read as a drift rather than coincidence.
+  const timestampsDrift = report !== null && overlap > 0 && report.near_duplicates > overlap / 10;
+  // A short stream the poller logged is one `recently-played` returned, so the threshold is
+  // discarding plays the tab already counts.
+  const thresholdTooHigh = report !== null && report.short_already_logged > 0;
+  const suspect = report !== null && report.new_plays > 0 && (noExactMatches || timestampsDrift);
 
   return (
     <section className="card">
@@ -132,15 +147,40 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                 `, ${report.skipped_unparsable.toLocaleString()} undated`}
               .
             </li>
-            {suspect && (
+            {report.new_inside_covered_range > 0 && !suspect && (
+              <li className="hint">
+                {report.new_inside_covered_range.toLocaleString()} of them fall between your
+                log&apos;s first and last play. That is expected — the logger runs a few times
+                a day and reads back only the last 50 tracks, so it misses plays inside its own
+                span. The {report.duplicates.toLocaleString()} it did catch all matched to the
+                second, which is what says these are gaps rather than copies.
+              </li>
+            )}
+            {thresholdTooHigh && (
               <li className="secret-warn">
-                Worth a look before applying:{" "}
-                {report.new_inside_covered_range.toLocaleString()} of these fall inside dates
-                your logger already covered
-                {report.near_duplicates > 0 &&
-                  `, and ${report.near_duplicates.toLocaleString()} land within two minutes of a play you already have`}
-                . That usually means the two sources count plays differently rather than that
-                the logger missed them, and importing would double-count.
+                {report.short_already_logged.toLocaleString()} of the streams skipped as too
+                short are already in your log, so Spotify does return plays under 30 seconds
+                and that cut-off is dropping real ones. Worth raising before importing, or the
+                imported years will read quieter than the logged ones. Please open an issue
+                with this number.
+              </li>
+            )}
+            {noExactMatches && (
+              <li className="secret-warn">
+                None of these matched a logged play exactly, although{" "}
+                {report.new_inside_covered_range.toLocaleString()} fall inside dates your log
+                covers. The two sources are timestamping the same play differently, so
+                importing would add a second copy of everything they share.{" "}
+                <strong>Don&apos;t merge</strong> — please open an issue with these numbers.
+              </li>
+            )}
+            {timestampsDrift && !noExactMatches && (
+              <li className="secret-warn">
+                {report.near_duplicates.toLocaleString()} land within two minutes of a play you
+                already have, against {report.duplicates.toLocaleString()} that matched exactly.
+                That ratio reads as the two sources disagreeing about when a play happened
+                rather than as coincidence, so some of these may be copies. Commit your data
+                repo first, then check the History tab against a week you remember.
               </li>
             )}
           </ul>
@@ -158,7 +198,10 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
               <code className="secret-name">Merge into the log</code>
               <span className="secret-help">
                 Rewrites <code>history/plays.jsonl</code> in date order, keeping every line
-                it already has. Your data repo's history is the undo.
+                it already has, and skipping the {report.duplicates.toLocaleString()} it
+                already holds. Commit your data repo first and that commit is the undo —
+                every existing line is carried across unchanged, so reverting the file
+                restores exactly what you had.
               </span>
               <button
                 className="btn ghost small"

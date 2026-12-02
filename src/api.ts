@@ -248,13 +248,22 @@ export interface ImportReport {
   records: number;
   skipped_not_track: number; // podcast episodes and records with no track uri
   skipped_short: number; // streams too short for Spotify to count as a play
+  /**
+   * Of those, how many the log already holds — the test for that threshold. A short stream
+   * the poller logged is one `recently-played` returned, so anything above zero means the
+   * filter is dropping plays the tab already counts.
+   */
+  short_already_logged: number;
   skipped_unparsable: number;
   duplicates: number; // already in the log
   new_plays: number;
   /**
-   * New plays falling inside the range the log already covers. The number to read before
-   * applying: the poller was running across that range, so a large count means the export
-   * and the log disagree about what a play is, not that the poller missed that many.
+   * New plays falling inside the range the log already covers.
+   *
+   * Expected to be substantial, and on its own it says nothing: the range is the span
+   * between the log's first and last play, not the hours the poller actually sampled, and
+   * GitHub grants it a few runs a day. Plays in the gaps are genuinely missing. What says
+   * the two sources agree is `duplicates`.
    */
   new_inside_covered_range: number;
   /**

@@ -88,6 +88,15 @@ pub struct Report {
     pub skipped_not_track: usize,
     /// Streams under `MIN_MS_PLAYED`.
     pub skipped_short: usize,
+    /// Of those, how many the log already holds.
+    ///
+    /// The test for `MIN_MS_PLAYED`, and the only one available: the threshold is a guess at
+    /// what `recently-played` does, Spotify documents no such rule for that endpoint, and the
+    /// poller's own log is the only record of what it actually returned. A short stream the
+    /// log holds is one `recently-played` gave us, so the filter is throwing away plays the
+    /// tab already counts and the imported years will read quieter than the polled ones.
+    /// Zero means the threshold matches what the poller saw.
+    pub short_already_logged: usize,
     /// Records whose timestamp will not parse, or falls outside the plausible window.
     pub skipped_unparsable: usize,
     /// Export records the log already holds, matched on song and exact timestamp.
@@ -245,6 +254,7 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
         records: 0,
         skipped_not_track: 0,
         skipped_short: 0,
+        short_already_logged: 0,
         skipped_unparsable: 0,
         duplicates: 0,
         new_plays: 0,
@@ -272,6 +282,14 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
             };
             if rec.ms_played < MIN_MS_PLAYED {
                 r.skipped_short += 1;
+                // Checked here rather than after the threshold, because the point is exactly
+                // the records the threshold removes: if the poller logged this stream, the
+                // endpoint returned it and the threshold is wrong about what counts.
+                if let Some(at) = to_second(&rec.ts) {
+                    if existing.keys.contains(&key(uri, &at)) {
+                        r.short_already_logged += 1;
+                    }
+                }
                 continue;
             }
             let Some(at) = to_second(&rec.ts) else {
@@ -483,6 +501,50 @@ mod tests {
         let r = run(&d, &e, true).unwrap();
         assert_eq!(r.skipped_short, 1);
         assert_eq!(r.new_plays, 0);
+        cleanup(&d);
+    }
+
+    /// Whether `recently-played` returns a stream under the threshold is undocumented —
+    /// Spotify's reference for that endpoint says nothing about a minimum, and the poller's
+    /// own log is the only evidence of what it really returned. So the dry run counts the
+    /// short records the log already holds: each one is a play the endpoint did return and
+    /// the threshold is discarding.
+    #[test]
+    fn a_short_stream_the_log_already_holds_is_counted_against_the_threshold() {
+        let (d, e) = fixture(
+            "shortlogged",
+            // The poller logged this one, so `recently-played` returned it despite the
+            // stream being under MIN_MS_PLAYED.
+            "{\"track_id\":\"spotify:track:aaa\",\"played_at\":\"2024-03-01T10:00:00Z\",\"title\":\"One\",\"artists\":[\"A\"]}\n",
+            &[
+                rec("spotify:track:aaa", "2024-03-01T10:00:00Z", 4_000, "One"),
+                // A short one the log does not hold says nothing either way.
+                rec("spotify:track:bbb", "2024-03-01T11:00:00Z", 4_000, "Two"),
+            ],
+        );
+        let r = run(&d, &e, true).unwrap();
+        assert_eq!(r.skipped_short, 2);
+        assert_eq!(r.short_already_logged, 1);
+        // Still skipped, either way: this measures the threshold, it does not override it.
+        assert_eq!(r.new_plays, 0);
+        cleanup(&d);
+    }
+
+    #[test]
+    fn a_threshold_that_matches_the_poller_counts_nothing_against_itself() {
+        let (d, e) = fixture(
+            "shortclean",
+            "{\"track_id\":\"spotify:track:aaa\",\"played_at\":\"2024-03-01T10:00:00Z\",\"title\":\"One\",\"artists\":[\"A\"]}\n",
+            &[
+                // The logged play, at full length: a duplicate, not evidence about the floor.
+                rec("spotify:track:aaa", "2024-03-01T10:00:00Z", 200_000, "One"),
+                rec("spotify:track:bbb", "2024-03-01T11:00:00Z", 4_000, "Two"),
+            ],
+        );
+        let r = run(&d, &e, true).unwrap();
+        assert_eq!(r.duplicates, 1);
+        assert_eq!(r.skipped_short, 1);
+        assert_eq!(r.short_already_logged, 0);
         cleanup(&d);
     }
 
