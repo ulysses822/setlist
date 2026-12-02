@@ -585,6 +585,15 @@ body {
    then replaced it, which read as a flash under the charts. Empty rather than a shimmer:
    the wait is usually one or two frames, and something animating in that window is more
    distracting than the gap it covers. */
+/* Each length bucket of the short-stream breakdown, kept on one line so the run of them
+   reads as a distribution rather than a list. */
+.short-bucket {
+  display: inline-block;
+  margin: 2px 10px 0 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .top-row-pending {
   /* 29px measured against this stylesheet: 14px line box, 5px padding either side, and the
      1px bottom border a real row carries. Guessing it cost 1px a row, which is 8px of growth

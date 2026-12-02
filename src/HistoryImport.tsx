@@ -160,9 +160,24 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
               <li className="secret-warn">
                 {report.short_already_logged.toLocaleString()} of the streams skipped as too
                 short are already in your log, so Spotify does return plays under 30 seconds
-                and that cut-off is dropping real ones. Worth raising before importing, or the
-                imported years will read quieter than the logged ones. Please open an issue
-                with this number.
+                and that cut-off is dropping real ones from the years before your logger ran.
+                Below, by length: how many your log holds against how many it does not but
+                could have, counting only the span it covers. The length where that flips is
+                the floor.
+                <br />
+                {report.short_logged_by_5s.map((logged, i) => {
+                  const missed = report.short_unlogged_in_span_by_5s[i] ?? 0;
+                  if (logged + missed === 0) return null;
+                  return (
+                    <span key={i} className="short-bucket">
+                      {i * 5}–{i * 5 + 5}s: {logged.toLocaleString()} logged /{" "}
+                      {missed.toLocaleString()} not{" "}
+                    </span>
+                  );
+                })}
+                <br />
+                Importing again after the floor is corrected costs nothing — plays already in
+                the log are skipped, so a second run adds only what the first left out.
               </li>
             )}
             {noExactMatches && (

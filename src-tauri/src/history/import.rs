@@ -88,6 +88,16 @@ pub struct Report {
     pub skipped_not_track: usize,
     /// Streams under `MIN_MS_PLAYED`.
     pub skipped_short: usize,
+    /// Short streams by five-second bucket (0-5s, 5-10s, ... 25-30s), counted twice: those
+    /// the log holds, and those it does not but which fall inside the span it covers.
+    ///
+    /// Where the real floor is. Outside that span the poller did not exist, so a missing
+    /// play says nothing; inside it, the poller caught most of what the endpoint returned.
+    /// So a bucket above the floor should be mostly logged and one below it barely at all,
+    /// and the length where that flips is the threshold. `short_already_logged` says the
+    /// current one is wrong; this says what to replace it with.
+    pub short_logged_by_5s: [usize; 6],
+    pub short_unlogged_in_span_by_5s: [usize; 6],
     /// Of those, how many the log already holds.
     ///
     /// The test for `MIN_MS_PLAYED`, and the only one available: the threshold is a guess at
@@ -141,6 +151,18 @@ fn to_second(ts: &str) -> Option<String> {
         return None;
     }
     Some(when.to_utc().format("%Y-%m-%dT%H:%M:%SZ").to_string())
+}
+
+/// Whether a timestamp falls between the log's first and last play.
+///
+/// Not the same as the poller having been watching then — it runs a few times a day — but
+/// outside this span it was not running at all, so a play's absence from the log only means
+/// anything inside it.
+fn in_covered_span(existing: &Existing, at: &str) -> bool {
+    match (existing.earliest.as_deref(), existing.latest.as_deref()) {
+        (Some(lo), Some(hi)) => at >= lo && at <= hi,
+        _ => false,
+    }
 }
 
 /// Seconds between two already-normalised timestamps, or None if either will not parse.
@@ -254,6 +276,8 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
         records: 0,
         skipped_not_track: 0,
         skipped_short: 0,
+        short_logged_by_5s: [0; 6],
+        short_unlogged_in_span_by_5s: [0; 6],
         short_already_logged: 0,
         skipped_unparsable: 0,
         duplicates: 0,
@@ -286,8 +310,12 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
                 // the records the threshold removes: if the poller logged this stream, the
                 // endpoint returned it and the threshold is wrong about what counts.
                 if let Some(at) = to_second(&rec.ts) {
+                    let bucket = ((rec.ms_played / 5_000) as usize).min(5);
                     if existing.keys.contains(&key(uri, &at)) {
                         r.short_already_logged += 1;
+                        r.short_logged_by_5s[bucket] += 1;
+                    } else if in_covered_span(&existing, &at) {
+                        r.short_unlogged_in_span_by_5s[bucket] += 1;
                     }
                 }
                 continue;
@@ -303,11 +331,8 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
             }
 
             r.new_plays += 1;
-            if let (Some(lo), Some(hi)) = (existing.earliest.as_deref(), existing.latest.as_deref())
-            {
-                if at.as_str() >= lo && at.as_str() <= hi {
-                    r.new_inside_covered_range += 1;
-                }
+            if in_covered_span(&existing, &at) {
+                r.new_inside_covered_range += 1;
             }
             if let Some(times) = existing.by_song.get(&k.0) {
                 if times
@@ -527,6 +552,32 @@ mod tests {
         assert_eq!(r.short_already_logged, 1);
         // Still skipped, either way: this measures the threshold, it does not override it.
         assert_eq!(r.new_plays, 0);
+        cleanup(&d);
+    }
+
+    /// The buckets are what a threshold gets chosen from, so they have to split the two
+    /// populations correctly: logged against not-logged-but-inside-the-span. A short stream
+    /// from before the poller existed belongs in neither — its absence says nothing.
+    #[test]
+    fn short_streams_are_bucketed_by_length_and_only_judged_inside_the_logs_span() {
+        let (d, e) = fixture(
+            "buckets",
+            // The span runs 10:00 to 12:00 on 2024-03-01.
+            "{\"track_id\":\"spotify:track:aaa\",\"played_at\":\"2024-03-01T10:00:00Z\",\"title\":\"A\",\"artists\":[]}\n{\"track_id\":\"spotify:track:zzz\",\"played_at\":\"2024-03-01T12:00:00Z\",\"title\":\"Z\",\"artists\":[]}\n",
+            &[
+                // Logged, 22s -> the 20-25s bucket.
+                rec("spotify:track:aaa", "2024-03-01T10:00:00Z", 22_000, "A"),
+                // Inside the span, not logged, 2s -> the 0-5s bucket.
+                rec("spotify:track:bbb", "2024-03-01T11:00:00Z", 2_000, "B"),
+                // Before the poller existed: counted as short, but in neither distribution.
+                rec("spotify:track:ccc", "2020-01-01T10:00:00Z", 2_000, "C"),
+            ],
+        );
+        let r = run(&d, &e, true).unwrap();
+        assert_eq!(r.skipped_short, 3);
+        assert_eq!(r.short_already_logged, 1);
+        assert_eq!(r.short_logged_by_5s, [0, 0, 0, 0, 1, 0]);
+        assert_eq!(r.short_unlogged_in_span_by_5s, [1, 0, 0, 0, 0, 0]);
         cleanup(&d);
     }
 

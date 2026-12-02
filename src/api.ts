@@ -254,6 +254,13 @@ export interface ImportReport {
    * filter is dropping plays the tab already counts.
    */
   short_already_logged: number;
+  /**
+   * Short streams by five-second bucket (0-5s … 25-30s): those the log holds, and those it
+   * does not but which fall inside the span it covers. Where the real floor is — above it a
+   * bucket should be mostly logged, below it barely at all.
+   */
+  short_logged_by_5s: number[];
+  short_unlogged_in_span_by_5s: number[];
   skipped_unparsable: number;
   duplicates: number; // already in the log
   new_plays: number;
