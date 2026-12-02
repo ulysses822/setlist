@@ -187,6 +187,20 @@ pub fn name_key(title: &str, artists: &[String]) -> (String, String) {
 /// a daylight-saving boundary. Derived at parse time and cached with the rest, which also
 /// means a machine that changes time zone wants a restart before the charts agree with it —
 /// a trade worth making for not re-deriving 75,000 timestamps on every keystroke.
+///
+/// Local means *this machine, now*, including for a play from years ago in another country,
+/// and that is a known limitation rather than an oversight. Nothing in the log says where
+/// you were: `recently-played` returns UTC, the export's `ts` is UTC, and the poller runs on
+/// GitHub's runners, which are UTC and have no idea either. So a year spent on UTC+8 lands
+/// in the hour columns of whatever offset is current, out by the difference between the two
+/// — and `local_day` shifts with it, so a late-evening play can land on the wrong date in
+/// the timeline too. Read the profile chart as "when do I listen, on today's clock".
+///
+/// The only location data that exists anywhere is `conn_country` in the export, which the
+/// importer drops. Resolving it would need a country-to-zone table that cannot answer for
+/// the US or Australia, a re-import that backfills lines the importer deliberately skips as
+/// duplicates, and it would still leave the poller's own plays on the current offset. Not
+/// worth it for an error that is zero unless you have actually moved zones.
 pub struct RawPlay {
     pub track_id: String,
     pub played_at: String,

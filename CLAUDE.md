@@ -275,7 +275,9 @@ than a capital on purpose — see the Windows casing trap above). The bucketing 
 backend's: `history.rs` buckets by *local* day and hour deliberately (a UTC hour column answers
 "when do I listen" wrongly, and differently either side of a DST boundary) and sends counts, so
 the webview never holds the plays. The cost is that a machine which changes time zone wants a
-restart before the charts agree with it.
+restart before the charts agree with it — and that a play from a year spent in another zone is
+bucketed on the *current* offset, because no source records where you were. That one is settled
+as a documented limitation; the reasoning is on `RawPlay` and the alternatives were costed.
 
 What `historyStats.ts` owns is the drill-down: all time → a year (one bar per month) → a month
 → a week, with all-time showing weeks while they stay legible and years past that, because an
