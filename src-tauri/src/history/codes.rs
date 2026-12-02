@@ -64,18 +64,6 @@ pub struct Report {
     pub stopped: Option<String>,
 }
 
-/// How many new codes to collect before writing them into the log.
-///
-/// The log is the only record of progress — a code in it is a code not asked for again — so
-/// this is how much work a quota stop can cost. At 150ms a request, 200 of them is half a
-/// minute, against a rewrite of a file that is 19MB after a decade of plays and takes a
-/// fraction of that. Small enough to lose little, large enough that the rewrites stay noise.
-const FLUSH_EVERY: usize = 200;
-
-/// How often to tell the UI where it is. Every request would be thousands of events for a
-/// number that changes too fast to read; every tenth is one about every second and a half.
-const PROGRESS_EVERY: usize = 10;
-
 #[derive(Clone, serde::Serialize)]
 struct Progress {
     done: usize,
