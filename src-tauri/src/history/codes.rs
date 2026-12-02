@@ -46,10 +46,39 @@ pub struct Report {
     /// Distinct releases left for Spotify to answer, one request per fifty.
     pub looked_up: usize,
     pub resolved: usize,
-    /// Asked about and not answered: Spotify returns a null for an id it can't resolve, which
-    /// is what a release pulled from the catalogue looks like from here.
+    /// Asked about, and no code came back: a 404 for a release pulled from the catalogue, or
+    /// a track Spotify holds no ISRC for. These are asked about again on the next run, since
+    /// the log is the only record of what has been done and it has nowhere to write "asked,
+    /// nothing there". The number should be small; if it isn't, that is worth knowing.
     pub unresolved: usize,
+    /// Still to ask about when the pass stopped.
+    pub remaining: usize,
     pub plays_updated: usize,
+    /// Why it stopped early, or `None` if it got through the list.
+    ///
+    /// Not an error. A pass over a decade of listening is thousands of requests and Spotify's
+    /// quota will end some of them part-way; every code resolved before that point is already
+    /// written to the log, and the next run starts from what is left.
+    pub stopped: Option<String>,
+}
+
+/// How many new codes to collect before writing them into the log.
+///
+/// The log is the only record of progress — a code in it is a code not asked for again — so
+/// this is how much work a quota stop can cost. At 150ms a request, 200 of them is half a
+/// minute, against a rewrite of a file that is 19MB after a decade of plays and takes a
+/// fraction of that. Small enough to lose little, large enough that the rewrites stay noise.
+const FLUSH_EVERY: usize = 200;
+
+/// How often to tell the UI where it is. Every request would be thousands of events for a
+/// number that changes too fast to read; every tenth is one about every second and a half.
+const PROGRESS_EVERY: usize = 10;
+
+#[derive(Clone, serde::Serialize)]
+struct Progress {
+    done: usize,
+    total: usize,
+    resolved: usize,
 }
 
 /// One line of the log.
@@ -202,15 +231,30 @@ fn fill(log: &str, codes: &HashMap<String, Code>) -> Result<(String, usize), Str
 
 /// Ask Spotify for every code the log is missing and write them into it.
 ///
-/// One pass, no dry run, unlike the import beside it. The import has one because its rules are
-/// assumptions about what counts as a play and the dry run is what tests them; there is nothing
-/// to test here, and a dry run would have to make every request anyway to report anything
-/// useful. The undo is the same as the import's: commit the data repo first.
+/// One request per track, because that is all Spotify leaves: `GET /tracks` took fifty ids
+/// at once until it was removed for development-mode apps in February 2026. A decade of
+/// listening is thousands of distinct releases, so at the client's 150ms pacing this is a
+/// job measured in tens of minutes, and it is built to be stopped and restarted rather than
+/// to be waited out.
+///
+/// What makes it resumable is that it has no state of its own. Codes go into the log every
+/// `FLUSH_EVERY`, and `plan` works out what is left by reading the log — so a run that stops
+/// on Spotify's quota, or because the window was closed, leaves a log that the next run
+/// simply continues from. Nothing has to be reconciled, because there is nothing to
+/// reconcile.
+///
+/// No dry run, unlike the import beside it. The import has one because its rules are
+/// assumptions about what counts as a play and the dry run is what tests them; there is
+/// nothing to test here, and reporting anything useful would mean making every request
+/// anyway. The undo is the same as the import's: commit the data repo first.
 pub async fn run(
+    app: &tauri::AppHandle,
     state: &crate::spotify::AppState,
     client_id: &str,
     data_dir: &Path,
 ) -> Result<Report, String> {
+    use tauri::Emitter;
+
     let path = data_dir.join("history").join("plays.jsonl");
     let log = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -224,35 +268,64 @@ pub async fn run(
         mut report,
     } = plan(&log);
 
-    let mut fetched = 0;
-    for entry in crate::spotify::tracks_by_id(state, client_id, &lookup).await? {
-        let Some(isrc) = entry.isrc.as_deref().and_then(crate::history::isrc_key) else {
-            continue;
-        };
-        // Keyed on the id that was *asked* about. With `market=from_token` Spotify may answer
-        // with a different release, and `entry_from` puts the requested uri back in `id` when
-        // it does — so this stays the id the log holds either way.
-        if known
-            .insert(
-                crate::track_id::bare_track_id(&entry.id).to_string(),
-                Code {
-                    isrc,
-                    artists: entry.artists,
+    // Written back by every flush, so the log on disk is always the record of what has been
+    // done and `plan` can be trusted to say what is left.
+    let write_back = |known: &HashMap<String, Code>| -> Result<usize, String> {
+        let (filled, updated) = fill(&log, known)?;
+        crate::history::replace_log(&path, &filled)?;
+        Ok(updated)
+    };
+
+    let mut since_flush = 0;
+    let mut asked = 0;
+    for id in &lookup {
+        match crate::spotify::track_by_id(state, client_id, id).await {
+            Ok(Some(entry)) => match entry.isrc.as_deref().and_then(crate::history::isrc_key) {
+                Some(isrc) => {
+                    // Keyed on the id that was asked about, not the one that came back: with
+                    // `market=from_token` Spotify can answer with a relinked release, and
+                    // `entry_from` puts the requested uri back in `id` when it does.
+                    known.insert(
+                        crate::track_id::bare_track_id(&entry.id).to_string(),
+                        Code {
+                            isrc,
+                            artists: entry.artists,
+                        },
+                    );
+                    report.resolved += 1;
+                    since_flush += 1;
+                }
+                None => report.unresolved += 1,
+            },
+            Ok(None) => report.unresolved += 1,
+            // Spotify stopping us is the expected end of a pass this long, not a failure, so
+            // what has been resolved is written before the reason is reported.
+            Err(e) => {
+                report.stopped = Some(e);
+                break;
+            }
+        }
+        asked += 1;
+        if since_flush >= FLUSH_EVERY {
+            report.plays_updated = write_back(&known)?;
+            since_flush = 0;
+        }
+        if asked % PROGRESS_EVERY == 0 {
+            let _ = app.emit(
+                "history-codes-progress",
+                Progress {
+                    done: asked,
+                    total: lookup.len(),
+                    resolved: report.resolved,
                 },
-            )
-            .is_none()
-        {
-            fetched += 1;
+            );
         }
     }
-    report.resolved = fetched;
-    report.unresolved = lookup.len().saturating_sub(fetched);
 
-    let (filled, updated) = fill(&log, &known)?;
-    report.plays_updated = updated;
-    if updated > 0 {
-        crate::history::replace_log(&path, &filled)?;
-    }
+    // Unconditional: the codes the log answered for itself cost no request and would
+    // otherwise be thrown away by a pass that had nothing to ask about.
+    report.plays_updated = write_back(&known)?;
+    report.remaining = lookup.len() - asked;
     Ok(report)
 }
 

@@ -91,17 +91,10 @@ export interface AlbumResult {
   year: string | null;
 }
 
-/** An artist to expand into their top tracks. */
-export interface ArtistResult {
-  id: string;
-  name: string;
-}
-
-/** One search, three kinds of answer: songs to add, albums and artists to expand. */
+/** One search, two kinds of answer: songs to add, and albums to expand. */
 export interface CatalogSearch {
   tracks: SearchResult[];
   albums: AlbumResult[];
-  artists: ArtistResult[];
 }
 
 export interface ReplacementSuggestion {
@@ -295,10 +288,25 @@ export interface CodeReport {
   already_coded: number;
   unaskable: number; // local files, which have no catalog id to ask about
   from_log: number; // releases the log could code from its own lines, costing no request
-  looked_up: number; // releases Spotify was asked about
+  looked_up: number; // releases Spotify had to be asked about, one request each
   resolved: number;
-  unresolved: number; // asked about and not answered — a release pulled from the catalogue
+  /**
+   * Asked about, no code returned — a release pulled from the catalogue, or one Spotify
+   * holds no ISRC for. Asked about again on a later run: the log is the only record of
+   * progress and has nowhere to note "asked, nothing there".
+   */
+  unresolved: number;
+  remaining: number; // still to ask about when the pass stopped
   plays_updated: number;
+  /** Why it stopped early (usually Spotify's quota), or null if it got through the list. */
+  stopped: string | null;
+}
+
+/** Where a running fill has got to. Pushed on the "history-codes-progress" event. */
+export interface CodeProgress {
+  done: number;
+  total: number;
+  resolved: number;
 }
 
 // Aggregated plays for one track (id is the raw uri; re-key with bareId to join playlists).
@@ -397,7 +405,10 @@ export const api = {
   historyImport: (exportDir: string, apply: boolean) =>
     invoke<ImportReport>("history_import", { exportDir, apply }),
   // Fill in the ISRCs the log is missing, asking Spotify only for the ones the log can't
-  // answer from its own lines. Rewrites plays.jsonl, so the data repo wants committing first.
+  // answer from its own lines. Rewrites plays.jsonl, so the data repo wants committing
+  // first. One request per track and thousands of them, so this runs for tens of minutes
+  // and reports progress on "history-codes-progress"; it writes as it goes and a second
+  // run continues from wherever the first stopped.
   historyFillCodes: () => invoke<CodeReport>("history_fill_codes"),
   // Per-track listening stats from the data repo's plays.jsonl (stale-track view).
   historyStats: () => invoke<HistoryReport>("history_stats"),
@@ -438,11 +449,9 @@ export const api = {
   unfollowArchived: () => invoke<UnfollowReport>("unfollow_archived"),
   followPlaylist: (file: string) => invoke<void>("follow_playlist", { file }),
   searchCatalog: (query: string) => invoke<CatalogSearch>("search_catalog", { query }),
-  // Expand a search result into playlist entries. Album order for an album; Spotify's own
-  // popularity ranking, about ten tracks, for an artist.
+  // Expand an album into its tracks, in album order. One Spotify request per track, so this
+  // takes a few seconds for a long album — the album's own listing carries no ISRCs.
   albumTracks: (albumId: string) => invoke<TrackEntry[]>("album_tracks", { albumId }),
-  artistTopTracks: (artistId: string) =>
-    invoke<TrackEntry[]>("artist_top_tracks", { artistId }),
   /**
    * Read one catalog track as a playlist entry, by bare track id. Asks Spotify rather than
    * assembling the entry here, so an added track carries the ISRC the duplicate checks need

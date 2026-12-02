@@ -19,7 +19,7 @@ a collaborator — Setlist says so on open and makes you pick safe, merge or ove
 than clobbering it. Ctrl+Z steps back through edits; Revert drops the lot. Edits that cancel
 out leave the playlist unmodified rather than showing phantom unsaved changes.
 
-Songs go in by search, by whole album, by an artist's top tracks, from whatever is playing, or
+Songs go in by search, by whole album, from whatever is playing, or
 by merging another playlist in; each skips what is already there. Sorting the editor by title,
 duration or an audio feature can be applied to the playlist, staged and diffed like any other
 edit.

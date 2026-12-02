@@ -334,7 +334,8 @@ async fn history_fill_codes(
 ) -> Result<history::codes::Report, String> {
     let cfg = config::load(&app)?;
     let data_dir = config::resolve_data_dir(&cfg)?;
-    history::codes::run(&state, &require_client_id(&app)?, &data_dir).await
+    let client_id = require_client_id(&app)?;
+    history::codes::run(&app, &state, &client_id, &data_dir).await
 }
 
 /// Open an external page in the default browser. Restricted to the hosts the Setup screen
@@ -577,16 +578,6 @@ async fn album_tracks(
     album_id: String,
 ) -> Result<Vec<TrackEntry>, String> {
     spotify::album_tracks(&state, require_client_id(&app)?, album_id).await
-}
-
-/// An artist's top tracks in this market, as playlist entries.
-#[tauri::command]
-async fn artist_top_tracks(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    artist_id: String,
-) -> Result<Vec<TrackEntry>, String> {
-    spotify::artist_top_tracks(&state, require_client_id(&app)?, artist_id).await
 }
 
 /// Read one catalog track as a playlist entry — what "add the song that's playing" adds.
@@ -833,7 +824,6 @@ pub fn run() {
             search_local_tracks,
             search_catalog,
             album_tracks,
-            artist_top_tracks,
             track_entry,
             suggest_replacement,
             push_playlist,

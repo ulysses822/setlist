@@ -71,7 +71,6 @@ export interface PlaylistAdder {
   /** Add the song playing now, by its uri. */
   addPlaying: (uri: string) => Promise<void>;
   addAlbum: (id: string, name: string) => Promise<void>;
-  addArtist: (id: string, name: string) => Promise<void>;
 }
 
 export function usePlaylistAdder({
@@ -159,7 +158,7 @@ export function usePlaylistAdder({
     searching,
     hasResults:
       results != null &&
-      (results.tracks.length > 0 || results.albums.length > 0 || results.artists.length > 0),
+      (results.tracks.length > 0 || results.albums.length > 0),
     addingPlaying,
     expanding,
     reset: () => {
@@ -216,6 +215,5 @@ export function usePlaylistAdder({
     },
 
     addAlbum: (id, name) => expand(id, name, () => api.albumTracks(id)),
-    addArtist: (id, name) => expand(id, name, () => api.artistTopTracks(id)),
   };
 }

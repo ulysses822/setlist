@@ -32,11 +32,11 @@ export default function AddBox({
         <input
           className="filter"
           name="spotify-track-search"
-          aria-label="Search Spotify for a song, album or artist"
+          aria-label="Search Spotify for a song or album"
           placeholder={
             blocked
               ? "Spotify search paused — rate-limited"
-              : "Search Spotify for a song, album or artist…"
+              : "Search Spotify for a song or album…"
           }
           value={adder.query}
           onChange={(e) => adder.setQuery(e.target.value)}
@@ -101,25 +101,6 @@ export default function AddBox({
                     </span>
                     <span className="r-add">
                       {expanding === a.id ? "adding…" : "+ add all"}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </>
-          )}
-          {results && results.artists.length > 0 && (
-            <>
-              <li className="results-head">Artists</li>
-              {results.artists.map((a) => (
-                <li key={a.id}>
-                  <button
-                    className="result"
-                    disabled={expanding != null || blocked}
-                    onClick={() => void adder.addArtist(a.id, a.name)}
-                  >
-                    <span className="r-title">{a.name}</span>
-                    <span className="r-add">
-                      {expanding === a.id ? "adding…" : "+ top tracks"}
                     </span>
                   </button>
                 </li>

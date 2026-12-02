@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { api, type CodeReport, type ImportReport } from "./api";
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { api, type CodeProgress, type CodeReport, type ImportReport } from "./api";
 import { useGit } from "./git";
 
 /**
@@ -22,6 +23,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
   const [busy, setBusy] = useState<null | "check" | "apply" | "codes">(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [codes, setCodes] = useState<CodeReport | null>(null);
+  const [progress, setProgress] = useState<CodeProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function browse() {
@@ -99,9 +101,21 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
     report !== null && report.short_logged_by_5s.some((_, i) => shortCatchRate(i) > 0.5);
   const suspect = report !== null && report.new_plays > 0 && (noExactMatches || timestampsDrift);
 
+  // The second listener in the app, after rateLimit's. A fill is thousands of requests over
+  // tens of minutes, and a button that says "Asking Spotify…" for that long is
+  // indistinguishable from one that has hung.
+  useEffect(() => {
+    const unlisten = listen<CodeProgress>("history-codes-progress", (e) =>
+      setProgress(e.payload)
+    );
+    return () => void unlisten.then((off) => off());
+  }, []);
+
   async function fillCodes() {
     setBusy("codes");
     setError(null);
+    setCodes(null);
+    setProgress(null);
     try {
       const r = await api.historyFillCodes();
       setCodes(r);
@@ -111,6 +125,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
       setCodes(null);
     } finally {
       setBusy(null);
+      setProgress(null);
     }
   }
 
@@ -284,8 +299,12 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           exact release you happened to play — which is why a song you filed years ago can show
           as <em>not in a playlist</em>, and why one song can rank twice with its plays split.
           This asks Spotify for the codes, and only for the releases your log can&apos;t already
-          answer from its own lines. It rewrites <code>history/plays.jsonl</code>; commit your
-          data repo first and that commit is the undo.
+          answer from its own lines. Spotify dropped its fifty-at-a-time read in February
+          2026, so it is <strong>one request per track and can run for tens of minutes</strong>
+          {" "}on a long history. It writes as it goes and picks up where it left off, so
+          stopping it costs nothing — close the window or let Spotify&apos;s quota end it, then
+          run it again. It rewrites <code>history/plays.jsonl</code>; commit your data repo
+          first and that commit is the undo.
         </span>
         <button
           className="btn ghost small"
@@ -296,23 +315,35 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
         </button>
       </div>
 
-      {codes &&
-        (codes.plays_updated === 0 ? (
-          <p className="status ok">
-            Nothing to fill in — every play that could carry a code already does.
-          </p>
-        ) : (
-          <p className="status ok">
-            Coded {codes.plays_updated.toLocaleString()} plays across{" "}
-            {(codes.from_log + codes.resolved).toLocaleString()} releases
-            {codes.from_log > 0 &&
-              `, ${codes.from_log.toLocaleString()} of them from your log itself`}
-            .{" "}
-            {codes.unresolved > 0 &&
-              `${codes.unresolved.toLocaleString()} Spotify had no answer for — those releases are gone from the catalogue, and those plays still match on name alone. `}
-            Commit &amp; push your data repo to keep this.
-          </p>
-        ))}
+      {busy === "codes" && (
+        <p className="status ok">
+          {progress === null
+            ? "Reading your log…"
+            : `Asked about ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()} releases, ${progress.resolved.toLocaleString()} coded. Safe to leave running.`}
+        </p>
+      )}
+
+      {codes && busy === null && (
+        <p className={codes.stopped ? "status warn" : "status ok"}>
+          {codes.plays_updated === 0 && codes.stopped === null ? (
+            "Nothing to fill in — every play that could carry a code already does."
+          ) : (
+            <>
+              Coded {codes.plays_updated.toLocaleString()} plays across{" "}
+              {(codes.from_log + codes.resolved).toLocaleString()} releases
+              {codes.from_log > 0 &&
+                `, ${codes.from_log.toLocaleString()} of them from your log itself`}
+              .{" "}
+              {codes.unresolved > 0 &&
+                `${codes.unresolved.toLocaleString()} had no code to give — gone from the catalogue, or never had one. `}
+              {codes.stopped === null
+                ? "That is all of them. "
+                : `Stopped with ${codes.remaining.toLocaleString()} to go: ${codes.stopped} Run it again when you can — everything above is already written, so it carries on from here. `}
+              Commit &amp; push your data repo to keep this.
+            </>
+          )}
+        </p>
+      )}
     </section>
   );
 }
