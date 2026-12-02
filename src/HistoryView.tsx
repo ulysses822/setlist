@@ -17,6 +17,7 @@ import { api, type HistoryPage, type HistorySummary } from "./api";
 import HistoryCharts from "./HistoryCharts";
 import type { Selection } from "./historyStats";
 import { bareId, isLocalTrack } from "./metricsCalc";
+import { pageSize, timeToPaint } from "./perfProbe"; // TEMPORARY
 import { useNowPlaying } from "./player";
 import RowPlayButton from "./RowPlayButton";
 
@@ -30,7 +31,7 @@ import RowPlayButton from "./RowPlayButton";
  *
  * Still about six screens of scrolling per page. The date range above the list is the way
  * back through a long log; Newer/Older alone was never meant to carry years of it. */
-const PAGE = 150;
+const PAGE = pageSize(150); // TEMPORARY override — see perfProbe.ts
 
 /** Long enough that typing a word is one query rather than five, short enough that the
  *  count under the box still feels like it is tracking the keys. */
@@ -130,6 +131,7 @@ export default function HistoryView() {
     setOffsetState(0);
   };
   const setView = (v: View) => {
+    timeToPaint(`${view} -> ${v}, PAGE=${PAGE}, rows=${page?.rows.length ?? 0}`); // TEMPORARY
     remembered.view = v;
     setViewState(v);
   };
