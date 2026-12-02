@@ -1033,6 +1033,16 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* Fills the shell rather than shrinking onto its own content.
+     `.app` centres itself with `margin: 0 auto`, which is right in normal flow but means
+     something else here: auto margins on a flex item's cross axis override `align-items:
+     stretch`, so this stopped filling `.shell` and sized to its widest child instead. The
+     column then changed width whenever the content did, and since the margins recentre it,
+     the whole page slid sideways — 232px on the frame between the log being torn down and
+     the top-tracks rows arriving with text wide enough to push it back out. The width is
+     explicit so the column is the shell's to decide, not the content's; `max-width` still
+     caps it and the auto margins still centre what is left over. */
+  width: 100%;
 }
 
 /* ---- Library (two-pane) ---- */

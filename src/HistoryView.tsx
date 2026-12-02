@@ -17,21 +17,12 @@ import { api, type HistoryPage, type HistorySummary } from "./api";
 import HistoryCharts from "./HistoryCharts";
 import type { Selection } from "./historyStats";
 import { bareId, isLocalTrack } from "./metricsCalc";
-import { geometry, inputLatency, pageSize, trackRect, watchFrames } from "./perfProbe"; // TEMPORARY
 import { useNowPlaying } from "./player";
 import RowPlayButton from "./RowPlayButton";
 
-/** One window of the log.
- *
- * 150 and not 500, because the window is 750px tall and a row is 31px: you can see about
- * twenty at a time, and the other 480 were built only to be torn down again on the next
- * switch. Leaving Log for Charts unmounts the lot, and measured against this stylesheet in
- * Chromium that switch costs 10.3ms at 500 rows and 3.6ms at 150 — the difference between
- * dropping a frame on the way out and not.
- *
- * Still about six screens of scrolling per page. The date range above the list is the way
- * back through a long log; Newer/Older alone was never meant to carry years of it. */
-const PAGE = pageSize(150); // TEMPORARY override — see perfProbe.ts
+/** One window of the log. Big enough that scrolling it is the normal way to read a few
+ *  months, small enough that the rendered rows stay bounded however long the log gets. */
+const PAGE = 500;
 
 /** Long enough that typing a word is one query rather than five, short enough that the
  *  count under the box still feels like it is tracking the keys. */
@@ -130,13 +121,7 @@ export default function HistoryView() {
     setFilterState(v);
     setOffsetState(0);
   };
-  const setView = (v: View, e?: { timeStamp: number }) => {
-    // TEMPORARY
-    if (e) inputLatency(e, `${view} -> ${v}`);
-    geometry(`before ${view} -> ${v}`);
-    watchFrames(`${view} -> ${v}, PAGE=${PAGE}, rows=${page?.rows.length ?? 0}`);
-    trackRect(".history-head h1", `${view} -> ${v}`);
-    requestAnimationFrame(() => requestAnimationFrame(() => geometry(`after -> ${v}`)));
+  const setView = (v: View) => {
     remembered.view = v;
     setViewState(v);
   };
@@ -263,13 +248,13 @@ export default function HistoryView() {
           <div className="lib-sort history-views">
             <button
               className={`seg ${view === "log" ? "active" : ""}`}
-              onClick={(e) => setView("log", e)}
+              onClick={() => setView("log")}
             >
               Log
             </button>
             <button
               className={`seg ${view === "charts" ? "active" : ""}`}
-              onClick={(e) => setView("charts", e)}
+              onClick={() => setView("charts")}
             >
               Charts
             </button>
@@ -306,9 +291,9 @@ export default function HistoryView() {
                 </div>
               </div>
 
-              {/* The way back into a long log. Newer/Older alone is one page a click, which
-                  is weeks of listening — fine for the log the poller built and hopeless once
-                  an import has filled in years of it. */}
+              {/* The way back into a long log. Newer/Older alone is 500 rows a click, which
+                  is a few months of listening — fine for the log the poller built and
+                  hopeless once an import has filled in years of it. */}
               <div className="lib-controls date-range">
                 <label>
                   <span>From</span>
