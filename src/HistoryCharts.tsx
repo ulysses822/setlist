@@ -35,6 +35,7 @@ import {
   weekLabel,
 } from "./historyStats";
 import { bareId, isLocalTrack } from "./metricsCalc";
+import { mark } from "./perfProbe"; // TEMPORARY
 import { useNowPlaying } from "./player";
 
 const TOP_N = 8;
@@ -189,6 +190,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
     api
       .historyTop(from, to, outsideOnly, TOP_N)
       .then((t) => {
+        mark("historyTop resolved"); // TEMPORARY
         if (!dropped) setTop(t);
       })
       // A failed rollup costs the list, not the charts above it, which are already drawn.

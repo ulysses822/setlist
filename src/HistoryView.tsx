@@ -17,7 +17,7 @@ import { api, type HistoryPage, type HistorySummary } from "./api";
 import HistoryCharts from "./HistoryCharts";
 import type { Selection } from "./historyStats";
 import { bareId, isLocalTrack } from "./metricsCalc";
-import { pageSize, timeToPaint } from "./perfProbe"; // TEMPORARY
+import { geometry, pageSize, watchFrames } from "./perfProbe"; // TEMPORARY
 import { useNowPlaying } from "./player";
 import RowPlayButton from "./RowPlayButton";
 
@@ -131,7 +131,10 @@ export default function HistoryView() {
     setOffsetState(0);
   };
   const setView = (v: View) => {
-    timeToPaint(`${view} -> ${v}, PAGE=${PAGE}, rows=${page?.rows.length ?? 0}`); // TEMPORARY
+    // TEMPORARY
+    geometry(`before ${view} -> ${v}`);
+    watchFrames(`${view} -> ${v}, PAGE=${PAGE}, rows=${page?.rows.length ?? 0}`);
+    requestAnimationFrame(() => requestAnimationFrame(() => geometry(`after -> ${v}`)));
     remembered.view = v;
     setViewState(v);
   };

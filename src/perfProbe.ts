@@ -51,14 +51,64 @@ export function startPerfProbe(): void {
   }
 }
 
-/** Time from a click to the frame after the one it produced — what the eye actually waits for. */
-export function timeToPaint(label: string): void {
+/**
+ * Record the frame cadence across a switch.
+ *
+ * A stutter IS a gap between frames. Time-to-first-paint said 11ms while the switch still
+ * looked wrong, and no frame crossed the 50ms long-frame threshold, so whatever is being
+ * seen is not the main thread being busy — it is one or more frames never arriving. This
+ * watches every frame for a second after the click and reports the gaps, with how long
+ * after the click each one landed, so a hitch can be placed against what else happened.
+ */
+const WATCH_MS = 1000;
+/** Anything past this is a frame missed at 60Hz, with room for jitter. */
+const GAP_MS = 25;
+
+let marks: { label: string; at: number }[] = [];
+
+/** Note something that happened during a watch — an IPC resolving, a state landing. */
+export function mark(label: string): void {
+  marks.push({ label, at: performance.now() });
+}
+
+export function watchFrames(label: string): void {
   const t0 = performance.now();
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      console.log(`[switch] ${label}: ${(performance.now() - t0).toFixed(1)}ms to painted frame`);
-    });
-  });
+  marks = [];
+  const frames: number[] = [];
+  const tick = (now: number) => {
+    frames.push(now);
+    if (now - t0 < WATCH_MS) requestAnimationFrame(tick);
+    else report();
+  };
+  const report = () => {
+    const gaps: string[] = [];
+    for (let i = 1; i < frames.length; i++) {
+      const d = frames[i] - frames[i - 1];
+      if (d >= GAP_MS) gaps.push(`${d.toFixed(0)}ms gap at +${(frames[i] - t0).toFixed(0)}ms`);
+    }
+    const deltas = frames.slice(1).map((f, i) => f - frames[i]);
+    const median = deltas.length
+      ? deltas.slice().sort((a, b) => a - b)[Math.floor(deltas.length / 2)].toFixed(1)
+      : "?";
+    console.log(
+      `[frames] ${label} · ${frames.length} frames in ${WATCH_MS}ms · median ${median}ms` +
+        ` · first frame +${(frames[0] - t0).toFixed(1)}ms` +
+        (gaps.length ? `\n         GAPS: ${gaps.join(" | ")}` : "\n         no gaps over " + GAP_MS + "ms") +
+        (marks.length
+          ? `\n         marks: ${marks.map((m) => `${m.label} +${(m.at - t0).toFixed(0)}ms`).join(" | ")}`
+          : "")
+    );
+  };
+  requestAnimationFrame(tick);
+}
+
+/** Page geometry, to catch a scrollbar appearing or vanishing across the switch. */
+export function geometry(label: string): void {
+  const d = document.documentElement;
+  console.log(
+    `[geom] ${label}: scrollHeight ${d.scrollHeight}px · clientWidth ${d.clientWidth}px` +
+      ` · scrollbar ${window.innerWidth - d.clientWidth}px`
+  );
 }
 
 /**
