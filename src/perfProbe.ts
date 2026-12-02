@@ -142,19 +142,46 @@ export function watchFrames(label: string): void {
  */
 export function trackRect(selector: string, label: string, ms = 400): void {
   const t0 = performance.now();
-  const seen: { at: number; x: number; w: number; appW: number; appClient: number }[] = [];
+  const seen: {
+    at: number;
+    x: number;
+    w: number;
+    appW: number;
+    appClient: number;
+    chain?: string;
+  }[] = [];
+  /** Where the element sits and how wide everything above it is — the ancestor whose width
+   *  is wrong is the one causing the move, and nothing else distinguishes the odd frame. */
+  const chainOf = (el: Element): string => {
+    const parts: string[] = [];
+    let n: Element | null = el;
+    while (n && n !== document.documentElement) {
+      const h = n as HTMLElement;
+      const cls = typeof n.className === "string" && n.className ? `.${n.className.trim().split(/\s+/).join(".")}` : "";
+      const mw = getComputedStyle(h).maxWidth;
+      parts.push(`${n.tagName.toLowerCase()}${cls}[${h.offsetWidth}px mw:${mw}]`);
+      n = n.parentElement;
+    }
+    return parts.join(" < ");
+  };
+  let baseline = "";
   const sample = () => {
     const el = document.querySelector(selector);
     const app = document.querySelector(".app");
     if (el && app) {
       const r = el.getBoundingClientRect();
-      seen.push({
+      const row = {
         at: performance.now() - t0,
         x: Math.round(r.x),
         w: Math.round(r.width),
         appW: (app as HTMLElement).offsetWidth,
         appClient: (app as HTMLElement).clientWidth,
-      });
+        chain: undefined as string | undefined,
+      };
+      // Only the odd frames need the chain; building it forces style resolution.
+      if (baseline === "") baseline = `${row.x}/${row.w}`;
+      if (`${row.x}/${row.w}` !== baseline) row.chain = chainOf(el);
+      seen.push(row);
     }
     if (performance.now() - t0 < ms) requestAnimationFrame(sample);
     else {
@@ -165,7 +192,8 @@ export function trackRect(selector: string, label: string, ms = 400): void {
         `[rect] ${label} · ${selector} settled at x=${last.x} w=${last.w} (.app ${last.appClient}/${last.appW})` +
           (odd.length
             ? `\n       MOVED on ${odd.length}/${seen.length} frames: ` +
-              odd.slice(0, 6).map((f) => `+${f.at.toFixed(0)}ms x=${f.x} w=${f.w} .app ${f.appClient}/${f.appW}`).join(" | ")
+              odd.slice(0, 6).map((f) => `+${f.at.toFixed(0)}ms x=${f.x} w=${f.w} .app ${f.appClient}/${f.appW}`).join(" | ") +
+              (odd.find((f) => f.chain) ? `\n       chain on that frame: ${odd.find((f) => f.chain)?.chain}` : "")
             : `\n       held still across all ${seen.length} frames`)
       );
     }
