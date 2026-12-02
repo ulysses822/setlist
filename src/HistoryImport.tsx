@@ -73,9 +73,29 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
     report !== null && report.duplicates === 0 && report.new_inside_covered_range > 0;
   // Enough near-misses relative to exact ones to read as a drift rather than coincidence.
   const timestampsDrift = report !== null && overlap > 0 && report.near_duplicates > overlap / 10;
-  // A short stream the poller logged is one `recently-played` returned, so the threshold is
-  // discarding plays the tab already counts.
-  const thresholdTooHigh = report !== null && report.short_already_logged > 0;
+  // Whether the thirty-second floor is wrong, which is not the same as a few short streams
+  // being in the log.
+  //
+  // Measured against one real export: 155 of them were, which read like the floor being too
+  // high until the lengths were split out. The share the poller logged ran 2.8% at 0-5s up
+  // to 11.8% at 20-25s, while it logged 83% of everything over thirty seconds. A real floor
+  // would show a bucket jumping to around that 83%, because above it the endpoint returns
+  // plays and the poller catches most of them. A drift across every bucket instead means
+  // short streams are excluded before the endpoint sees them, and the few in the log are
+  // leakage — pausing and resuming writes several export records for one listen, and only
+  // one of them need share the log's timestamp.
+  //
+  // So the test is a bucket reading like the poller's own catch rate, not a count above
+  // zero. Half of it is the bar: well past the 11.8% that turned out to be noise, and well
+  // under the 83% a real one would show.
+  const shortCatchRate = (i: number) => {
+    if (report === null) return 0;
+    const logged = report.short_logged_by_5s[i] ?? 0;
+    const missed = report.short_unlogged_in_span_by_5s[i] ?? 0;
+    return logged + missed < 20 ? 0 : logged / (logged + missed);
+  };
+  const thresholdTooHigh =
+    report !== null && report.short_logged_by_5s.some((_, i) => shortCatchRate(i) > 0.5);
   const suspect = report !== null && report.new_plays > 0 && (noExactMatches || timestampsDrift);
 
   return (
@@ -158,26 +178,34 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
             )}
             {thresholdTooHigh && (
               <li className="secret-warn">
-                {report.short_already_logged.toLocaleString()} of the streams skipped as too
-                short are already in your log, so Spotify does return plays under 30 seconds
-                and that cut-off is dropping real ones from the years before your logger ran.
-                Below, by length: how many your log holds against how many it does not but
-                could have, counting only the span it covers. The length where that flips is
-                the floor.
+                Your logger holds short streams at close to the rate it holds full plays, so
+                Spotify is returning plays under 30 seconds and the cut-off is dropping real
+                ones. By length, how many your log holds against how many it does not but
+                could have, over the span it covers:
                 <br />
                 {report.short_logged_by_5s.map((logged, i) => {
                   const missed = report.short_unlogged_in_span_by_5s[i] ?? 0;
                   if (logged + missed === 0) return null;
                   return (
                     <span key={i} className="short-bucket">
-                      {i * 5}–{i * 5 + 5}s: {logged.toLocaleString()} logged /{" "}
-                      {missed.toLocaleString()} not{" "}
+                      {i * 5}–{i * 5 + 5}s: {logged.toLocaleString()} / {missed.toLocaleString()}
                     </span>
                   );
                 })}
                 <br />
-                Importing again after the floor is corrected costs nothing — plays already in
-                the log are skipped, so a second run adds only what the first left out.
+                Please open an issue with these numbers. Importing again once the floor is
+                corrected costs nothing — plays already in the log are skipped, so a second
+                run adds only what the first left out.
+              </li>
+            )}
+            {!thresholdTooHigh && report.short_already_logged > 0 && (
+              <li className="hint">
+                {report.short_already_logged.toLocaleString()} of the streams skipped as too
+                short are in your log anyway. That is expected and not a reason to lower the
+                floor: pausing and resuming a track writes several records for one listen, so
+                a short one can carry the timestamp the logger recorded. The rest of the short
+                streams are overwhelmingly not plays — importing them would add far more
+                noise than history.
               </li>
             )}
             {noExactMatches && (

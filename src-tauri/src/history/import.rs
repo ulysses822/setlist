@@ -60,11 +60,23 @@ struct LogOut {
 /// return it, so importing it would add plays the poller never could and inflate every count
 /// in the History tab against its own past.
 ///
-/// Thirty seconds is Spotify's documented threshold, not a measured one. The overlap between
-/// the export and the plays the poller already logged is what tests it: run the import as a
-/// dry run first and read `new_inside_covered_range`, which counts plays the export has
-/// inside the window the poller covered. If the threshold is right that number is small; if
-/// it is wrong, raising or lowering this is what fixes it.
+/// Thirty seconds is Spotify's documented threshold for a stream counting, and the endpoint
+/// documents nothing at all — but it has now been measured against one real export and a
+/// real log, and it holds. Don't lower it on the strength of `short_already_logged` alone.
+///
+/// That log held 155 streams shorter than this, which reads at first like the cut-off being
+/// wrong. The breakdown by length says otherwise. Inside the span the poller covered, the
+/// share of short streams it logged runs 2.8% at 0-5s, 4.9%, 4.0%, 6.9%, 11.8%, 7.8% at
+/// 25-30s — a drift, not a cliff. The same poller logged 83% of the streams over thirty
+/// seconds, so if the endpoint returned short ones at all, those buckets would read near 83%
+/// too. They do not, which means short streams are being excluded before the endpoint sees
+/// them and the 155 are leakage — most likely fragments, since pausing and resuming a track
+/// writes several export records for one listen and only one of them need share the log's
+/// timestamp.
+///
+/// What lowering it would cost: inside that span, 3,783 short streams for ~32 real plays the
+/// poller missed. Under 1% signal. Across the whole export, ~57,000 junk rows to recover
+/// perhaps 2,800 plays, against 86,550 genuine ones.
 const MIN_MS_PLAYED: u64 = 30_000;
 
 /// Sort key for a log line that carries no readable timestamp, chosen to sort after every
