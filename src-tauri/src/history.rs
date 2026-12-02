@@ -10,6 +10,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+pub mod codes;
 pub mod import;
 
 /// One appended play. The log also carries title/artists, but the app already has those from
@@ -144,8 +145,9 @@ pub struct Play {
 /// it relinked, and the endpoint the poller reads is not among those the relinking docs
 /// cover. An ISRC names the recording, so it matches across releases whatever id arrives.
 ///
-/// The name pair stays as a last resort for the lines written before the poller recorded an
-/// ISRC, since nothing can recover a code that was never written down. It is a sound
+/// The name pair stays as a last resort for lines that have no code: the ones written before
+/// the poller recorded one, the ones an import wrote, and the ones `codes::fill` asked about
+/// and Spotify had no answer for. It is a sound
 /// fallback precisely here: a relink substitutes an equivalent recording, so title and
 /// artists are the same on both sides. Its failure mode is also the safe one — two
 /// genuinely different recordings sharing a title and artist read as in-library, and a
@@ -204,6 +206,10 @@ pub fn name_key(title: &str, artists: &[String]) -> (String, String) {
 pub struct RawPlay {
     pub track_id: String,
     pub played_at: String,
+    /// Already through `isrc_key`: uppercased, and `None` rather than blank. Normalised here
+    /// because it is read twice per play on every rollup — once to match the library, once
+    /// as the key that groups releases of one recording together — and because a code that
+    /// only means something uppercased should not be stored any other way.
     pub isrc: Option<String>,
     pub title: String,
     pub artists: Vec<String>,
@@ -262,6 +268,25 @@ fn plausible(t: &chrono::DateTime<chrono::FixedOffset>) -> bool {
     *t >= floor && *t <= ceiling
 }
 
+/// Replace the log with `contents`, by writing beside it and renaming over it.
+///
+/// Rename is the one filesystem operation that cannot leave a half-written file behind, and
+/// this is the file Spotify cannot regenerate: a log truncated by a crash or a power cut
+/// would be worse than whatever the write was trying to achieve. Shared by the two modules
+/// that rewrite it, so there is one answer to how that is done rather than one each.
+pub(crate) fn replace_log(path: &Path, contents: &str) -> Result<(), String> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    let tmp = path.with_extension("jsonl.writing");
+    std::fs::write(&tmp, contents).map_err(|e| format!("Couldn't write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Couldn't replace {}: {e}", path.display())
+    })
+}
+
 fn parse_line(line: &str) -> Option<RawPlay> {
     use chrono::{Datelike, Timelike};
     let p = serde_json::from_str::<LogLine>(line).ok()?;
@@ -276,9 +301,9 @@ fn parse_line(line: &str) -> Option<RawPlay> {
         local_hour: local.hour() as u8,
         track_id: p.track_id,
         played_at: p.played_at,
-        isrc: p.isrc,
         title: p.title,
         artists: p.artists,
+        isrc: p.isrc.as_deref().and_then(isrc_key),
     })
 }
 
@@ -347,8 +372,7 @@ fn in_library(p: &RawPlay, library: &Library) -> bool {
         .contains(crate::track_id::bare_track_id(&p.track_id))
         || p.isrc
             .as_deref()
-            .and_then(isrc_key)
-            .is_some_and(|code| library.isrcs.contains(&code))
+            .is_some_and(|code| library.isrcs.contains(code))
         || (!p.title.trim().is_empty() && library.names.contains(&name_key(&p.title, &p.artists)))
 }
 
@@ -525,6 +549,16 @@ pub fn page(data_dir: &Path, library: &Library, q: &PageQuery<'_>) -> Result<His
 /// Filtered after the rollup, not before. A song counts as outside the library once, for all
 /// its plays, so dropping the in-library plays first would rank a song by the half of its
 /// plays that happened to fall in range.
+///
+/// Grouped by ISRC where there is one, bare id where there isn't. An id names a release, and
+/// the same recording sits in the catalogue under several — so keying on the id alone ranked
+/// one song as two or three rows with its plays divided between them, which is wrong in the
+/// way that matters most here: a split count sinks the song below the cut and the ranking
+/// stops answering the question it exists for. It took an import to make this visible, since
+/// the export hands over whichever release you played rather than the one the playlist holds.
+///
+/// Plays carry no code until `codes::fill` has run, so a log that has never had it run still
+/// groups by id and still splits.
 pub fn top_tracks(
     data_dir: &Path,
     library: &Library,
@@ -537,42 +571,93 @@ pub fn top_tracks(
         return Ok(Vec::new());
     };
     use std::collections::HashMap;
-    let mut by_id: HashMap<&str, TopTrack> = HashMap::new();
-    for p in plays.iter() {
+
+    /// A group mid-rollup. The representative play is held as an index rather than cloned,
+    /// so a hundred thousand plays cost a hundred thousand counter bumps and no allocation —
+    /// only the rows that survive `limit` are ever materialised.
+    struct Group {
+        count: u32,
+        in_library: bool,
+        /// The most recent play in the group. Plays are chronological, so this ends on the
+        /// release Spotify served most recently, which is the one most likely still playable
+        /// and carrying current metadata.
+        newest: usize,
+    }
+
+    let mut groups: HashMap<&str, Group> = HashMap::new();
+    for (i, p) in plays.iter().enumerate() {
         if p.local_day.as_str() < from || p.local_day.as_str() > to {
             continue;
         }
-        let key = crate::track_id::bare_track_id(&p.track_id);
-        match by_id.get_mut(key) {
-            Some(t) => {
-                t.count += 1;
-                t.in_library = t.in_library || in_library(p, library);
+        let key = p
+            .isrc
+            .as_deref()
+            .unwrap_or_else(|| crate::track_id::bare_track_id(&p.track_id));
+        match groups.get_mut(key) {
+            Some(g) => {
+                g.count += 1;
+                g.in_library = g.in_library || in_library(p, library);
+                g.newest = i;
             }
             None => {
-                by_id.insert(
+                groups.insert(
                     key,
-                    TopTrack {
-                        id: p.track_id.clone(),
-                        title: if p.title.trim().is_empty() {
-                            p.track_id.clone()
-                        } else {
-                            p.title.clone()
-                        },
-                        artists: p.artists.clone(),
+                    Group {
                         count: 1,
                         in_library: in_library(p, library),
+                        newest: i,
                     },
                 );
             }
         }
     }
-    let mut out: Vec<TopTrack> = by_id
+
+    /// What the play button is handed, which goes straight to the Web Playback SDK and so
+    /// has to be a uri. The log holds one on every line either source writes, but a bare id
+    /// is legal in the file and used to be what came back out — harmless while the rollup
+    /// returned the first play of a group, and not harmless now that it returns the newest.
+    fn play_uri(track_id: &str) -> String {
+        if track_id.contains(':') {
+            track_id.to_string()
+        } else {
+            format!("spotify:track:{track_id}")
+        }
+    }
+
+    // An untitled play is shown by its uri, which is at least something to look up. Borrowed
+    // rather than built, because the tie-break calls this on both sides of every comparison.
+    let title_of = |i: usize| {
+        let p = &plays[i];
+        if p.title.trim().is_empty() {
+            p.track_id.as_str()
+        } else {
+            p.title.as_str()
+        }
+    };
+
+    let mut out: Vec<Group> = groups
         .into_values()
-        .filter(|t| !outside_only || !t.in_library)
+        .filter(|g| !outside_only || !g.in_library)
         .collect();
-    out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.title.cmp(&b.title)));
+    out.sort_by(|a, b| {
+        b.count
+            .cmp(&a.count)
+            .then_with(|| title_of(a.newest).cmp(title_of(b.newest)))
+    });
     out.truncate(limit);
-    Ok(out)
+    Ok(out
+        .into_iter()
+        .map(|g| {
+            let p = &plays[g.newest];
+            TopTrack {
+                id: play_uri(&p.track_id),
+                title: title_of(g.newest).to_string(),
+                artists: p.artists.clone(),
+                count: g.count,
+                in_library: g.in_library,
+            }
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -1113,7 +1198,7 @@ mod tests {
     }
 
     #[test]
-    fn top_tracks_count_one_song_once_across_the_releases_it_was_played_from() {
+    fn top_tracks_count_one_song_once_however_its_uri_was_written() {
         let dir = unique_dir("logtop");
         write_log(
             &dir,
@@ -1128,6 +1213,47 @@ mod tests {
         assert_eq!((top[0].title.as_str(), top[0].count), ("Twice", 2));
         assert_eq!(top[0].id, "spotify:track:aaa", "a uri the player can take");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn top_tracks_count_one_recording_once_across_the_releases_it_was_played_from() {
+        // What an import does to a ranking without this: the export hands over whichever
+        // release you played, which needn't be the one the poller logged, so one song
+        // arrives as two rows with its plays divided and sinks below both halves' betters.
+        let dir = unique_dir("logtopisrc");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:release1","played_at":"2026-03-10T12:00:00Z","isrc":"GBAAA0000001","title":"One Song","artists":["A"]}"#,
+                r#"{"track_id":"spotify:track:release2","played_at":"2026-03-10T13:00:00Z","isrc":"gbaaa0000001","title":"One Song","artists":["A"]}"#,
+                r#"{"track_id":"spotify:track:other","played_at":"2026-03-10T14:00:00Z","isrc":"GBAAA0000002","title":"Other","artists":["B"]}"#,
+            ],
+        );
+        let top = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", false, 10).unwrap();
+        assert_eq!(top.len(), 2);
+        assert_eq!((top[0].title.as_str(), top[0].count), ("One Song", 2));
+        // The release played most recently, which is the one Spotify served last and so the
+        // one most likely still playable.
+        assert_eq!(top[0].id, "spotify:track:release2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn top_tracks_still_separate_two_releases_no_code_has_joined_up_yet() {
+        // Plays carry no code until the backfill has run, and a log that has never had it
+        // run must still rank rather than merge everything that shares a missing field.
+        let dir = unique_dir("logtopnocode");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:p","played_at":"2026-03-10T12:00:00Z","title":"P","artists":[]}"#,
+                r#"{"track_id":"spotify:track:q","played_at":"2026-03-10T13:00:00Z","title":"Q","artists":[]}"#,
+            ],
+        );
+        let top = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", false, 10).unwrap();
+        assert_eq!(top.len(), 2);
+        assert!(top.iter().all(|t| t.count == 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

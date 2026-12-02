@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type ImportReport } from "./api";
+import { api, type CodeReport, type ImportReport } from "./api";
 import { useGit } from "./git";
 
 /**
@@ -19,8 +19,9 @@ import { useGit } from "./git";
 export default function HistoryImport({ dataDir }: { dataDir: string }) {
   const git = useGit();
   const [dir, setDir] = useState("");
-  const [busy, setBusy] = useState<null | "check" | "apply">(null);
+  const [busy, setBusy] = useState<null | "check" | "apply" | "codes">(null);
   const [report, setReport] = useState<ImportReport | null>(null);
+  const [codes, setCodes] = useState<CodeReport | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function browse() {
@@ -97,6 +98,21 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
   const thresholdTooHigh =
     report !== null && report.short_logged_by_5s.some((_, i) => shortCatchRate(i) > 0.5);
   const suspect = report !== null && report.new_plays > 0 && (noExactMatches || timestampsDrift);
+
+  async function fillCodes() {
+    setBusy("codes");
+    setError(null);
+    try {
+      const r = await api.historyFillCodes();
+      setCodes(r);
+      if (r.plays_updated > 0) git?.refresh(); // the log is tracked, so the repo just moved
+    } catch (e) {
+      setError(String(e));
+      setCodes(null);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   return (
     <section className="card">
@@ -257,6 +273,46 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           )}
         </>
       )}
+
+      {/* Separate from the merge, and runnable without one. The import deliberately needs no
+          network, so the codes it cannot copy are filled in here instead — and the same pass
+          fixes the poller's own early lines, which were written before it recorded a code. */}
+      <div className="secret-step">
+        <code className="secret-name">Fill in missing track codes</code>
+        <span className="secret-help">
+          An imported play carries no recording code, so it only matches your playlists on the
+          exact release you happened to play — which is why a song you filed years ago can show
+          as <em>not in a playlist</em>, and why one song can rank twice with its plays split.
+          This asks Spotify for the codes, and only for the releases your log can&apos;t already
+          answer from its own lines. It rewrites <code>history/plays.jsonl</code>; commit your
+          data repo first and that commit is the undo.
+        </span>
+        <button
+          className="btn ghost small"
+          onClick={fillCodes}
+          disabled={busy !== null || dataDir.trim() === ""}
+        >
+          {busy === "codes" ? "Asking Spotify…" : "Fill in codes"}
+        </button>
+      </div>
+
+      {codes &&
+        (codes.plays_updated === 0 ? (
+          <p className="status ok">
+            Nothing to fill in — every play that could carry a code already does.
+          </p>
+        ) : (
+          <p className="status ok">
+            Coded {codes.plays_updated.toLocaleString()} plays across{" "}
+            {(codes.from_log + codes.resolved).toLocaleString()} releases
+            {codes.from_log > 0 &&
+              `, ${codes.from_log.toLocaleString()} of them from your log itself`}
+            .{" "}
+            {codes.unresolved > 0 &&
+              `${codes.unresolved.toLocaleString()} Spotify had no answer for — those releases are gone from the catalogue, and those plays still match on name alone. `}
+            Commit &amp; push your data repo to keep this.
+          </p>
+        ))}
     </section>
   );
 }

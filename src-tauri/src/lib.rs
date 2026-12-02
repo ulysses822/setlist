@@ -321,6 +321,22 @@ fn history_import(
     history::import::run(&data_dir, std::path::Path::new(dir), apply)
 }
 
+/// Fill in the ISRCs the log is missing, so imported plays join the library the way logged
+/// ones do.
+///
+/// Not part of the import: it needs Spotify and the import deliberately doesn't, so that a
+/// merge works offline and cannot half-finish against a rate limit. Run after an import, and
+/// again whenever one adds plays of releases the log hasn't seen.
+#[tauri::command]
+async fn history_fill_codes(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<history::codes::Report, String> {
+    let cfg = config::load(&app)?;
+    let data_dir = config::resolve_data_dir(&cfg)?;
+    history::codes::run(&state, &require_client_id(&app)?, &data_dir).await
+}
+
 /// Open an external page in the default browser. Restricted to the hosts the Setup screen
 /// links to — the app deliberately doesn't ship a general-purpose URL opener.
 #[tauri::command(async)]
@@ -788,6 +804,7 @@ pub fn run() {
             history_page,
             history_top,
             history_import,
+            history_fill_codes,
             open_external,
             rate_limit_status,
             spotify_login,

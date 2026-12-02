@@ -40,7 +40,7 @@ const MAX_ID_LEN: usize = 64;
 /// PUT on the player, and a `?` or `#` quietly rewrites whatever query the caller appended.
 /// Spotify ids are base-62, so anything else is not an id at all — reject it rather than
 /// percent-encode it, since an escaped slash only buys a puzzling 404.
-fn is_spotify_id(id: &str) -> bool {
+pub(crate) fn is_spotify_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= MAX_ID_LEN && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
@@ -949,7 +949,7 @@ fn year_of(release_date: &str) -> Option<String> {
 /// 50 ids per request, which is this endpoint's cap. Every id is checked before it goes into
 /// the query string: an unchecked `&` or `#` there would rewrite the request's parameters
 /// just as surely as a `..` rewrites its path.
-async fn tracks_by_id(
+pub(crate) async fn tracks_by_id(
     state: &AppState,
     client_id: &str,
     ids: &[String],

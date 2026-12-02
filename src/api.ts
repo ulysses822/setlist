@@ -283,6 +283,24 @@ export interface ImportReport {
   applied: boolean;
 }
 
+/**
+ * What filling the log's missing ISRCs did.
+ *
+ * The codes are what let a play match a playlist holding a different release of the same
+ * recording, and what stops one song ranking as two rows with its plays divided. Imported
+ * plays never have one, because the export has no such field.
+ */
+export interface CodeReport {
+  plays: number;
+  already_coded: number;
+  unaskable: number; // local files, which have no catalog id to ask about
+  from_log: number; // releases the log could code from its own lines, costing no request
+  looked_up: number; // releases Spotify was asked about
+  resolved: number;
+  unresolved: number; // asked about and not answered — a release pulled from the catalogue
+  plays_updated: number;
+}
+
 // Aggregated plays for one track (id is the raw uri; re-key with bareId to join playlists).
 export interface PlayStat {
   id: string;
@@ -378,6 +396,9 @@ export const api = {
   // the import's rules match this export.
   historyImport: (exportDir: string, apply: boolean) =>
     invoke<ImportReport>("history_import", { exportDir, apply }),
+  // Fill in the ISRCs the log is missing, asking Spotify only for the ones the log can't
+  // answer from its own lines. Rewrites plays.jsonl, so the data repo wants committing first.
+  historyFillCodes: () => invoke<CodeReport>("history_fill_codes"),
   // Per-track listening stats from the data repo's plays.jsonl (stale-track view).
   historyStats: () => invoke<HistoryReport>("history_stats"),
   // Open an allowlisted external page (GitHub / Spotify dashboard) in the browser.

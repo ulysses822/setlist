@@ -43,10 +43,16 @@ struct ExportRecord {
 
 /// A line of the log, in the field order the poller writes so a merged file stays uniform.
 ///
-/// `isrc` is always null here: the export has no ISRC, which costs the in-library join its
-/// middle test (the one that matches another release of the same recording) for imported
-/// plays. Id and name still apply, and a later pass could fill the codes in from
-/// `/v1/tracks` — but a wrong ISRC would be worse than none, so nothing is guessed.
+/// `isrc` is always null here, because the export has no ISRC field to copy and a guessed
+/// code would be worse than none. `codes.rs` is the later pass that fills them in from
+/// `/v1/tracks`, and it is a separate step on purpose: a merge works offline and cannot
+/// half-finish against a rate limit, which is the property worth keeping on the writer of
+/// the one file Spotify cannot regenerate.
+///
+/// `artists` is thinner than a logged play's for the same reason it is worth running that
+/// pass: the export carries one *album* artist where `recently-played` carries the full
+/// track list, so anything with a guest on it reads differently from the playlist holding
+/// it. Until the codes land, an imported play joins the library on its id alone.
 #[derive(Serialize)]
 struct LogOut {
     track_id: String,
@@ -388,9 +394,6 @@ pub fn run(data_dir: &Path, export_dir: &Path, apply: bool) -> Result<Report, St
 ///
 /// A stable sort, so a play the log already held keeps its position relative to another with
 /// the same timestamp, and the poller's own ordering survives the rewrite untouched.
-///
-/// Written beside the log and renamed over it. A log half-written by a crash would be worse
-/// than no import, and rename is the one filesystem operation that cannot leave that state.
 fn write_merged(
     path: &Path,
     existing: Vec<(String, String)>,
@@ -405,17 +408,7 @@ fn write_merged(
         out.push_str(line);
         out.push('\n');
     }
-
-    let dir = path
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", path.display()))?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
-    let tmp = path.with_extension("jsonl.importing");
-    std::fs::write(&tmp, out).map_err(|e| format!("Couldn't write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("Couldn't replace {}: {e}", path.display())
-    })
+    crate::history::replace_log(path, &out)
 }
 
 #[cfg(test)]
