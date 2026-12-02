@@ -561,9 +561,15 @@ body {
 
 .top-row {
   display: grid;
-  /* Trailing 24px is the add button, matching .play-row — the top list serves the same job
-     of picking keepers out, so it gets the same affordance in the same place. */
-  grid-template-columns: 20px 1.5fr 1fr 160px 36px 130px 24px;
+  /* Leading 32px is the rank, trailing 24px the add button — the latter matching .play-row,
+     since the top list serves the same job of picking keepers out and gets the same
+     affordance in the same place.
+     The rank is 32px rather than 26 and the count 46px rather than 36 because both were
+     measured clipping at their own worst case: "100" needed 30px and a five-digit count 45.
+     A grid column truncates in silence and looks right in a screenshot, so the two that hold
+     numbers are sized for the largest number they can be asked to hold. The `fr` columns
+     absorb the difference and ellipsise, which is what they are for. */
+  grid-template-columns: 32px 20px 1.5fr 1fr 160px 46px 130px 24px;
   align-items: center;
   gap: 12px;
   padding: 5px 4px;
@@ -618,6 +624,18 @@ body {
   height: 7px;
   border-radius: 999px;
   background: var(--accent);
+}
+
+.top-rank {
+  text-align: right;
+  color: var(--muted);
+  /* Tabular, so 9 and 10 put their last digit in the same place and the play buttons below
+     them stay in one line down the list. */
+  font-variant-numeric: tabular-nums;
+}
+
+.top-more {
+  margin-top: 8px;
 }
 
 .top-n {

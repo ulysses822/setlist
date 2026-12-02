@@ -19,7 +19,7 @@
 
 import AddToPlaylist from "./AddToPlaylist";
 import RowPlayButton from "./RowPlayButton";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { api, type TopTrack } from "./api";
 import {
   type DayBucket,
@@ -37,7 +37,16 @@ import {
 import { bareId, isLocalTrack } from "./metricsCalc";
 import { useNowPlaying } from "./player";
 
-const TOP_N = 8;
+/** Rows shown before "Show more". */
+const TOP_N = 25;
+/** Rows the rollup is asked for, and the ceiling "Show more" opens to.
+ *
+ *  Always fetched in full rather than re-requesting on expand, for two reasons. The rollup
+ *  walks every play in range whatever the limit — `limit` only truncates the sorted result —
+ *  so asking for 100 costs the same as asking for 25, and 100 rows is about 20 KB over IPC.
+ *  And it is what lets the button know whether there is anything more to show without the
+ *  rollup having to report a total it otherwise has no reason to send. */
+const TOP_MAX = 100;
 
 interface Props {
   /** Every local day the log covers, newest last, as `history_summary` sent them. */
@@ -179,17 +188,30 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
    *  same optimism in HistoryView, and reset the same way — by the next read. */
   const [staged, setStaged] = useState<Set<string>>(new Set());
   const [note, setNote] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  /** Whether the list is showing past `TOP_N`. Reset whenever the rollup is re-run below:
+   *  a new selection is a new ranking, and carrying the expansion across would leave the
+   *  card tall for a week that has four rows in it. */
+  const [expanded, setExpanded] = useState(false);
+  /** How many rows the list held the last time it answered, which is what the placeholder
+   *  reserves height for. A flat `TOP_N` was right while that was 8 and is wrong at 25: a
+   *  quiet week ranking four songs would reserve 25 rows and then collapse the card by 600px,
+   *  which is the same jolt the placeholder exists to prevent, pointing the other way. The
+   *  previous answer is a good guess because drilling in narrows the range monotonically. */
+  const lastCount = useRef(TOP_N);
   useEffect(() => {
     if (from === "") {
       setTop([]);
       return;
     }
     setTop(null);
+    setExpanded(false);
     let dropped = false;
     api
-      .historyTop(from, to, outsideOnly, TOP_N)
+      .historyTop(from, to, outsideOnly, TOP_MAX)
       .then((t) => {
-        if (!dropped) setTop(t);
+        if (dropped) return;
+        lastCount.current = Math.min(t.length, TOP_N);
+        setTop(t);
       })
       // A failed rollup costs the list, not the charts above it, which are already drawn.
       .catch(() => {
@@ -202,6 +224,9 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
 
   const plays = picked.reduce((a, d) => a + d.total, 0);
   const topMax = top && top.length > 0 ? top[0].count : 1;
+  // Sliced here rather than at the request, so the bars keep one scale: every row is drawn
+  // against the leader of the whole ranking, not against the leader of the part on screen.
+  const shown = top === null ? [] : expanded ? top : top.slice(0, TOP_N);
 
   if (days.length === 0) {
     return (
@@ -320,7 +345,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
             // Holds the list's own height, so the rows land in the space already reserved
             // for them rather than growing the card out from under the charts.
             <ol className="top-list" aria-busy="true">
-              {Array.from({ length: TOP_N }, (_, i) => (
+              {Array.from({ length: lastCount.current }, (_, i) => (
                 <li className="top-row top-row-pending" key={i} />
               ))}
             </ol>
@@ -332,10 +357,13 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
             </p>
           ) : (
             <ol className="top-list">
-              {top.map((t) => {
+              {shown.map((t, i) => {
                 const marked = !t.in_library && !staged.has(bareId(t.id));
                 return (
                   <li className="top-row" key={t.id}>
+                    {/* Numbered explicitly rather than by the `ol` marker, which `list-style:
+                        none` turns off and which cannot be placed inside the row's grid. */}
+                    <span className="top-rank">{i + 1}</span>
                     <RowPlayButton
                       trackId={t.id}
                       title={isLocalTrack(t.id) ? "Local file" : "Play"}
@@ -375,6 +403,12 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
                 );
               })}
             </ol>
+          )}
+          {top !== null && !expanded && top.length > TOP_N && (
+            <button className="link top-more" onClick={() => setExpanded(true)}>
+              Show all {top.length}
+              {top.length === TOP_MAX ? "+" : ""}
+            </button>
           )}
         </>
       )}
