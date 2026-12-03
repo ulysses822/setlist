@@ -292,15 +292,17 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
       )}
 
       {/* Separate from the merge, and runnable without one. The import deliberately needs no
-          network, so the codes it cannot copy are filled in here instead — and the same pass
-          fixes the poller's own early lines, which were written before it recorded a code. */}
+          network, so the details it cannot copy are filled in here instead — and the same
+          pass fixes the poller's own early lines, written before it recorded a code or a
+          length. */}
       <div className="secret-step">
         <code className="secret-name">Fill in missing track details</code>
         <span className="secret-help">
-          Spotify&apos;s export leaves out the code that identifies a recording, and all but
-          one artist name. Without the code the History tab can&apos;t tell which plays are
-          already in your playlists, and counts some songs twice; the artists only affect what
-          the rows show. Commit your data repo first.
+          Spotify&apos;s export leaves out the code that identifies a recording, the track
+          length, and all but one artist name. Without the code the History tab can&apos;t
+          tell which plays are already in your playlists, and counts some songs twice.
+          Without the length, a song you add from here has none until that playlist is next
+          sent. The artists only affect what the rows show. Commit your data repo first.
           <details className="more">
             <summary>How it works</summary>
             A code names a recording; a track id only names one release of it. Without the
@@ -308,7 +310,9 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
             happened to play — so a song you filed years ago reads as{" "}
             <em>not in a playlist</em>, and one song splits into two rows in the charts.
             Artists are nearly cosmetic by comparison: a play is matched on its code first, so
-            the fuller list only decides for a playlist track that has no code of its own.
+            the fuller list only decides for a playlist track that has no code of its own. The
+            length matters only to the playlist, and only because adding a song from here
+            writes the entry straight out of the row rather than asking Spotify.
             <br />
             The details come from your playlists and your log where they can, and from
             Spotify for the rest, which briefly creates a private playlist called{" "}
@@ -334,7 +338,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           <span className="hint">
             {progress === null
               ? "Reading your log…"
-              : `${progress.done.toLocaleString()} of ${progress.total.toLocaleString()} · ${progress.resolved.toLocaleString()} coded · ${timeLeft(progress)}`}
+              : `${progress.done.toLocaleString()} of ${progress.total.toLocaleString()} · ${progress.resolved.toLocaleString()} filled in · ${timeLeft(progress)}`}
           </span>
         </div>
       )}
@@ -342,16 +346,16 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
       {codes && busy === null && (
         <p className={codes.stopped ? "status warn" : "status ok"}>
           {codes.plays_updated === 0 && codes.stopped === null ? (
-            "Nothing to fill in — every play that could carry a code already does."
+            "Nothing to fill in — every play already carries what it can."
           ) : (
             <>
-              Coded {codes.plays_updated.toLocaleString()} plays across{" "}
+              Filled in {codes.plays_updated.toLocaleString()} plays across{" "}
               {(codes.from_log + codes.from_library + codes.resolved).toLocaleString()} releases
               {codes.from_log + codes.from_library > 0 &&
                 `, ${(codes.from_log + codes.from_library).toLocaleString()} of them without asking Spotify`}
               .{" "}
               {codes.unresolved > 0 &&
-                `${codes.unresolved.toLocaleString()} had no code to give. `}
+                `${codes.unresolved.toLocaleString()} had nothing to give. `}
               {codes.stopped === null
                 ? "That is all of them. "
                 : `Stopped with ${codes.remaining.toLocaleString()} to go — run it again to carry on from here. `}

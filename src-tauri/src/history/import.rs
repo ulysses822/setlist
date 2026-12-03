@@ -53,6 +53,9 @@ struct ExportRecord {
 /// pass: the export carries one *album* artist where `recently-played` carries the full
 /// track list, so anything with a guest on it reads differently from the playlist holding
 /// it. Until the codes land, an imported play joins the library on its id alone.
+///
+/// There is no `duration_ms` either, and not for want of looking: the export records how long
+/// you listened, not how long the track is. That one is `codes.rs`'s to fill as well.
 #[derive(Serialize)]
 struct LogOut {
     track_id: String,

@@ -1373,8 +1373,8 @@ pub(crate) async fn drop_scratch_playlist(
     ))
 }
 
-/// Read the ISRC and artists of every track `ids` names, 100 ids per write and 50 per read
-/// instead of one request per track.
+/// Read the ISRC, artists and length of every track `ids` names, 100 ids per write and 50 per
+/// read instead of one request per track.
 ///
 /// Why this exists: Spotify removed the batch track read for development-mode apps in
 /// February 2026, leaving one request per track against a daily quota that one real run put
@@ -1392,7 +1392,7 @@ pub(crate) async fn drop_scratch_playlist(
 /// whole round is discarded. A wrong ISRC is worse than a missing one — it would file a play
 /// under another recording for good.
 ///
-/// Returns one slot per id, `None` where Spotify had no code.
+/// Returns one slot per id, `None` where Spotify had nothing to say about it at all.
 pub(crate) async fn codes_via_playlist(
     state: &AppState,
     client_id: &str,
