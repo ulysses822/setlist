@@ -177,14 +177,12 @@ export default function MetricsPanel({
     // While loading, suppress the "no features" message (it would flash before the radar).
     // The "Analyzing…" note only shows once the load is genuinely slow (slowLoad, >0.5s).
     if (loading) {
-      return slowLoad ? <p className="hint pad">Analyzing audio features…</p> : null;
+      return slowLoad ? <p className="hint pad">Analysing audio features…</p> : null;
     }
     return (
       <p className="hint pad">
-        No audio features for these tracks yet. Setlist gets them from ReccoBeats, which
-        doesn't cover everything — newly released, obscure, and classical or instrumental
-        tracks are often missing. Setlist will check again automatically in about a week, in
-        case they've since been added.
+        No audio features for these tracks. Setlist gets them from ReccoBeats, which
+        doesn't cover everything. It checks again in about a week.
       </p>
     );
   }
@@ -253,14 +251,14 @@ export default function MetricsPanel({
               <button
                 className={outlierCtl.mode === "independent" ? "on" : ""}
                 onClick={() => outlierCtl.setMode("independent")}
-                title="Each metric on its own: flag songs more than 2σ from the playlist average on any single metric"
+                title="Flags songs more than 2σ from the playlist average on any one metric"
               >
                 Per-metric
               </button>
               <button
                 className={outlierCtl.mode === "multivariate" ? "on" : ""}
                 onClick={() => outlierCtl.setMode("multivariate")}
-                title="All metrics jointly: flag songs whose combination of metrics is unusual for this playlist (Mahalanobis distance), even if no single metric stands out"
+                title="Flags songs whose combination of metrics is unusual, even if no single one stands out"
               >
                 Combined
               </button>
@@ -268,7 +266,7 @@ export default function MetricsPanel({
             {outlierCtl.mode === "multivariate" &&
               outlierCtl.effective === "independent" && (
                 <span className="hint">
-                  needs ≥{MIN_FOR_MULTI} analyzed tracks — using per-metric
+                  needs ≥{MIN_FOR_MULTI} analysed tracks, using per-metric
                 </span>
               )}
           </div>

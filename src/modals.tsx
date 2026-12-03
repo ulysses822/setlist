@@ -82,8 +82,8 @@ export function CreatePlaylistModal({
           />
         </label>
         <p className="hint">
-          Creates an empty playlist here. It reaches Spotify, as a private playlist, the first
-          time you send it.
+          Creates an empty playlist here. It reaches Spotify as a private playlist the first
+          time you send.
         </p>
         <div className="modal-actions">
           <button className="btn" onClick={() => onCreate(name, desc)} disabled={!canCreate}>
@@ -122,8 +122,8 @@ export function MergePlaylistModal({
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>Merge a playlist in</h3>
         <p className="hint">
-          Its songs are appended here, skipping any already in this playlist. Nothing is
-          removed from the playlist you pick, and nothing reaches Spotify until you send.
+          Its songs are appended here, skipping any this playlist already has. The playlist
+          you pick is unchanged. Nothing reaches Spotify until you send.
         </p>
         <input
           className="filter"
@@ -194,9 +194,8 @@ export function DeletePlaylistModal({
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>Delete playlist</h3>
         <p className="confirm-msg">
-          This unfollows <b>{target.name}</b> on Spotify (removing it from your library) and
-          deletes it from Setlist, including any unsent edits. You can only get it back by
-          refreshing it from Spotify.
+          Unfollows <b>{target.name}</b> on Spotify and deletes it from Setlist, including
+          any unsent edits. The only way back is to refresh it from Spotify.
         </p>
         <p className="hint">
           Type the playlist name to confirm: <b>{target.name}</b>
@@ -250,7 +249,7 @@ export function ConflictModal({
         {conflict.remote_added.length > 0 && (
           <div className="conflict-group">
             <div className="cg-title">
-              Added on Spotify ({conflict.remote_added.length}) — lost if you overwrite:
+              Added on Spotify ({conflict.remote_added.length}), lost if you overwrite:
             </div>
             <ul>
               {conflict.remote_added.slice(0, 8).map((t) => (
@@ -278,7 +277,7 @@ export function ConflictModal({
         )}
         <div className="modal-actions">
           <button className="btn" onClick={onMerge}>
-            Merge — keep Spotify's additions
+            Merge: keep Spotify's additions
           </button>
           <button className="btn ghost" onClick={onOverwrite}>
             Overwrite Spotify with mine

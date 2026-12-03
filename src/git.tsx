@@ -252,7 +252,7 @@ export function GitPanel() {
             <div className="git-push">
               <span className="hint">
                 {!hasRemote
-                  ? "No remote — add one (git remote add origin …) to push."
+                  ? "No remote. Add one with git remote add origin … to push."
                   : behind > 0 && ahead > 0
                   ? `Diverged: ${behind} commit${behind === 1 ? "" : "s"} on the remote, ` +
                     `${ahead} of yours. Setlist only fast-forwards, so this one needs ` +

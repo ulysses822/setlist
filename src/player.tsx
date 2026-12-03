@@ -246,7 +246,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setError(`Auth error: ${message} (reconnect in Setup to grant streaming)`)
       );
       player.addListener("account_error", ({ message }) =>
-        setError(`Account error — Spotify Premium is required. ${message}`)
+        setError(`Spotify Premium is required. ${message}`)
       );
       player.addListener("playback_error", ({ message }) =>
         setError(`Playback error: ${message}`)
@@ -367,7 +367,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     } else if (tokenFailureRef.current) {
       setError(tokenFailureRef.current);
     } else {
-      setError("The player is still starting up — try that again in a moment.");
+      setError("The player is still starting up. Try again in a moment.");
     }
   }, []);
 
@@ -779,7 +779,7 @@ export function PlaybackBar() {
                     <div className="pb-devpop-title">Play on</div>
                     {devices.length === 0 ? (
                       <div className="pb-dev-empty">
-                        No devices found — open Spotify on a device to make it appear.
+                        No devices found. Open Spotify on a device to make it appear.
                       </div>
                     ) : (
                       devices.map((d) => (

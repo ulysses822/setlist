@@ -204,7 +204,7 @@ export function usePlaylistAdder({
         onAdded(added);
         onStatus({
           kind: "ok",
-          msg: `Added "${entry.title}" — save or push when you're ready`,
+          msg: `Added "${entry.title}". Save or send when you're ready.`,
         });
       } catch (e) {
         onStatus({ kind: "err", msg: String(e) });

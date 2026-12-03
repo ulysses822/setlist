@@ -47,7 +47,7 @@ export default function RowPlayButton({
     <button
       className={className}
       title={label}
-      aria-label={blocked ? "Playback paused — Spotify rate limit" : label}
+      aria-label={blocked ? "Playback paused: Spotify rate limit" : label}
       disabled={disabled || blocked}
       onClick={() => (current ? player?.toggle() : onPlay())}
     >

@@ -134,7 +134,7 @@ export default function LibraryOverlay({
     } catch (e) {
       // Say how far it got: the checked playlists keep their results, and the rest are
       // simply unchecked rather than silently assumed clean.
-      onError(`Drift check stopped after ${done} of ${targets.length} — ${e}`);
+      onError(`Drift check stopped after ${done} of ${targets.length}: ${e}`);
     } finally {
       clearChecking();
       setDriftScan(null);

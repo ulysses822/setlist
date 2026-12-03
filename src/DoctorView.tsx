@@ -41,8 +41,8 @@ export default function DoctorView({
         <div>
           <h2>Cleanup</h2>
           <p className="hint">
-            Duplicate and unavailable tracks across your library. Fixes are staged so you can
-            review them in each playlist's diff before sending.
+            Duplicate and unavailable tracks across your library. Fixes are staged, so you
+            review them before sending.
           </p>
         </div>
         <button className="btn ghost" onClick={onClose}>
@@ -52,15 +52,15 @@ export default function DoctorView({
       {busy ? (
         <p className="hint pad">Scanning your library…</p>
       ) : findings.length === 0 && cross.length === 0 ? (
-        <p className="hint pad">No issues found — your library is clean. ✨</p>
+        <p className="hint pad">No issues found.</p>
       ) : (
         <>
           {cross.length > 0 && (
             <div className="doctor-section">
               <h3>Same recording in multiple places</h3>
               <p className="hint">
-                One recording (matching ISRC) saved under different track ids. Keep one to
-                replace the others everywhere they appear.
+                One recording saved under different track ids. Keep one to replace the
+                others everywhere.
               </p>
               <div className="doctor-list">
                 {cross.map((g) => (
@@ -98,8 +98,8 @@ export default function DoctorView({
             <div className="doctor-section">
               <h3>Issues within a playlist</h3>
               <p className="hint">
-                {totalIssues} issue{totalIssues > 1 ? "s" : ""} across {findings.length} playlist
-                {findings.length > 1 ? "s" : ""}
+                {totalIssues} issue{totalIssues > 1 ? "s" : ""} across {findings.length}{" "}
+                {findings.length > 1 ? "playlists" : "playlist"}
               </p>
               <div className="doctor-list">
                 {findings.map(({ p, lint: pl }) => (

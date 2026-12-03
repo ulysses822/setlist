@@ -204,16 +204,14 @@ export default function HistoryView() {
       <header className="history-head">
         <h1>Listening history</h1>
         <p className="hint">
-          Every play the logger has recorded, newest first — including songs that aren&apos;t
-          in any of your playlists.
+          Every play the logger has recorded, newest first.
         </p>
       </header>
 
       {!summary && (
         <section className="card">
           <p className="hint">
-            Read <code>history/plays.jsonl</code> from your data folder. The logger that
-            writes it is set up in <strong>Setup</strong>, step 5.
+            Reads <code>history/plays.jsonl</code> from your data folder.
           </p>
           <button className="btn" onClick={load} disabled={busy}>
             {busy ? "Reading…" : "Load history"}
@@ -225,9 +223,8 @@ export default function HistoryView() {
       {summary && !summary.has_file && (
         <section className="card">
           <p className="hint">
-            No log yet. The listening-history logger runs in GitHub Actions and appends to{" "}
-            <code>history/plays.jsonl</code> — set it up in <strong>Setup</strong>, step 5,
-            then come back once it has run.
+            No log yet. Set up the logger in <strong>Setup</strong>, step 5, then come back
+            once it has run.
           </p>
         </section>
       )}

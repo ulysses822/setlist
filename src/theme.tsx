@@ -83,7 +83,7 @@ export function ThemeToggle() {
     <button
       className="tool-btn theme-btn"
       onClick={() => setTheme(NEXT[theme])}
-      title={`Theme: ${LABEL[theme]} — click for ${LABEL[NEXT[theme]]}`}
+      title={`Theme: ${LABEL[theme]}. Click for ${LABEL[NEXT[theme]]}`}
       aria-label={`Theme: ${LABEL[theme]}`}
     >
       <Icon />
