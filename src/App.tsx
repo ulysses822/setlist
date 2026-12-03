@@ -157,7 +157,7 @@ function App() {
   // Pick the data folder via the native folder picker (no path-typing needed).
   async function browseDataDir() {
     try {
-      const dir = await api.pickFolder("Choose the Setlist data folder");
+      const dir = await api.pickFolder("Choose your Setlist data folder");
       if (dir) {
         setDataDir(dir);
         await api.setConfig(clientId, dir); // persist so git status reads the new folder
@@ -210,7 +210,7 @@ function App() {
         p.streaming_error
           ? {
               kind: "err",
-              msg: `Connected as ${who}, but in-app playback wasn't authorized — click Connect Spotify again to retry it. (${p.streaming_error})`,
+              msg: `Connected as ${who}. In-app playback wasn't authorised: ${p.streaming_error}. Click Connect Spotify again to retry.`,
             }
           : { kind: "ok", msg: `Connected as ${who}` }
       );
@@ -248,14 +248,12 @@ function App() {
       if (pulled === 0 && firstError) {
         setStatus({
           kind: "err",
-          msg: `All ${skipped} skipped. Spotify says → ${firstError}`,
+          msg: `All ${skipped} skipped. Spotify: ${firstError}`,
         });
       } else {
         setStatus({
           kind: "ok",
-          msg: `Refreshed ${pulled} playlist(s)${
-            skipped ? `, skipped ${skipped}` : ""
-          }`,
+          msg: `Refreshed ${pulled} playlists${skipped ? `, skipped ${skipped}` : ""}`,
         });
       }
     } catch (e) {
@@ -273,7 +271,7 @@ function App() {
       setPlaylists(remote);
       setStatus({
         kind: "ok",
-        msg: `Found ${remote.length} playlist(s) — refresh them individually or all at once`,
+        msg: `Found ${remote.length} playlists`,
       });
     } catch (e) {
       setStatus({ kind: "err", msg: String(e) });
@@ -331,7 +329,7 @@ function App() {
   async function copyText(label: string, text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      setStatus({ kind: "ok", msg: `${label} copied to clipboard` });
+      setStatus({ kind: "ok", msg: `${label} copied` });
     } catch (e) {
       setStatus({ kind: "err", msg: `Couldn't copy: ${e}` });
     }
@@ -348,7 +346,7 @@ function App() {
       setHistoryToken(token);
       setStatus({
         kind: "ok",
-        msg: "Token minted — copy it into the SPOTIFY_REFRESH_TOKEN secret on GitHub",
+        msg: "Token generated. Copy it into the SPOTIFY_REFRESH_TOKEN secret on GitHub.",
       });
     } catch (e) {
       setStatus({ kind: "err", msg: String(e) });
@@ -378,7 +376,7 @@ function App() {
           : "Added";
       setStatus({
         kind: "ok",
-        msg: `${verb} ${touched.join(" and ")} in your data repo — commit & push it, then add the secrets below.`,
+        msg: `${verb} ${touched.join(" and ")}. Commit and push, then add the secrets below.`,
       });
     } catch (e) {
       setStatus({ kind: "err", msg: String(e) });
@@ -398,8 +396,8 @@ function App() {
       );
       setStatus(
         writeOk
-          ? { kind: "ok", msg: "A write succeeded — editing is possible! See steps below" }
-          : { kind: "err", msg: "Every write was refused — see steps below." }
+          ? { kind: "ok", msg: "A write succeeded. See the steps below." }
+          : { kind: "err", msg: "Every write was refused. See the steps below." }
       );
     } catch (e) {
       setStatus({ kind: "err", msg: String(e) });
@@ -436,7 +434,7 @@ function App() {
       <main className="app">
       <header className="hero">
         <h1 className="wordmark">Setlist</h1>
-        <p className="tagline">Curate, version &amp; analyze your Spotify playlists.</p>
+        <p className="tagline">Curate, version and analyse your Spotify playlists.</p>
         <p className="version">v{__APP_VERSION__}</p>
       </header>
 
@@ -453,13 +451,13 @@ function App() {
           />
         </label>
         <div className="field">
-          <span>Data folder (hub repo) — required</span>
+          <span>Data folder (required)</span>
           <div className="dir-row">
             <input
               name="data-dir"
               value={dataDir}
               onChange={(e) => setDataDir(e.target.value)}
-              placeholder="choose a folder outside the app, e.g. your setlist-data repo"
+              placeholder="e.g. C:\Users\you\setlist-data"
               spellCheck={false}
             />
             <button className="btn ghost" onClick={browseDataDir}>
@@ -475,8 +473,7 @@ function App() {
             </button>
           </div>
           <p className="hint">
-            Playlists and curation state are stored here — keep it outside the app folder
-            (a dedicated git repo works well).
+            Must sit outside the app folder. Uninstalling Setlist deletes anything inside it.
           </p>
         </div>
         <p className="hint">
@@ -493,7 +490,7 @@ function App() {
         {connected ? (
           <div className="row">
             <span className="pill">
-              ● Connected{profile ? ` — ${profile.display_name ?? profile.id}` : ""}
+              ● Connected{profile ? ` · ${profile.display_name ?? profile.id}` : ""}
             </span>
             <button className="btn ghost" onClick={disconnect}>
               Disconnect
@@ -514,9 +511,8 @@ function App() {
       <section className="card">
         <h2>3 · Your Spotify playlists</h2>
         <p className="hint">
-          List your playlists and refresh them one at a time, or refresh everything at once.
-          (Refreshing all sends many requests quickly and can hit Spotify's rate limit on large
-          libraries — a single refresh is just a few requests.)
+          Refresh all sends a request per playlist and can hit Spotify&apos;s rate limit on a
+          large library. Refreshing one is a few requests.
         </p>
         <div className="row">
           <button
@@ -533,7 +529,7 @@ function App() {
             disabled={busy !== null || pullingId !== null || blocked || !connected}
             title={blocked ? RATE_LIMITED : undefined}
           >
-            {busy === "pull" ? "Refreshing all…" : "Refresh all → JSON"}
+            {busy === "pull" ? "Refreshing all…" : "Refresh all"}
           </button>
         </div>
 
@@ -579,9 +575,8 @@ function App() {
       <section className="card">
         <h2>4 · Write-access check</h2>
         <p className="hint">
-          Shows your granted scopes, then add+removes one track on a playlist you own
-          (reversible) and tries creating a throwaway playlist. Confirms what writes, if
-          any, this app is allowed to do.
+          Lists your granted scopes, adds and removes one track on a playlist you own, then
+          tries creating a throwaway playlist. Nothing is left behind.
         </p>
         <button
           className="btn ghost"
@@ -608,29 +603,25 @@ function App() {
       <section className="card">
         <h2>5 · Listening-history logger</h2>
         <p className="hint">
-          A GitHub Actions workflow logs your recently played tracks to{" "}
-          <code>history/plays.jsonl</code> every 30 minutes, even while this app is closed.
-          It lives in your <strong>data repo</strong> (alongside your playlists) — never in
-          the app's code — so your history and its secrets stay with your private data.
+          A workflow in your <strong>data repo</strong> logs your recently played tracks to{" "}
+          <code>history/plays.jsonl</code> every 30 minutes, with this app open or closed.
         </p>
 
         <div className="secret-step">
           <code className="secret-name">Install into data repo</code>
           <span className="secret-help">
             Writes <code>.github/workflows/poll-plays.yml</code> and{" "}
-            <code>scripts/poll-plays.mjs</code> into your data folder. Commit &amp; push them
-            to GitHub (the repo needs Actions enabled), then add the three secrets below.{" "}
+            <code>scripts/poll-plays.mjs</code> to your data folder. Commit and push them,
+            then add the three secrets below. The repo needs Actions enabled.{" "}
             <strong>
-              Run this again after a Setlist update that changes the logger — the copy that
-              runs is the one in your data repo, so improvements here don&apos;t reach it on
-              their own.
+              Run this again after a Setlist update. The copy that runs is the one in your
+              data repo.
             </strong>
             {loggerNoRemote && (
               <strong className="secret-warn">
                 {" "}
-                Your data folder isn't a git repo with a remote yet — run{" "}
-                <code>git init</code>, add a GitHub remote, and push first (the workflow runs
-                in GitHub Actions, so a local-only folder can't run it).
+                Your data folder has no GitHub remote. Run <code>git init</code>, add a
+                remote, and push first.
               </strong>
             )}
           </span>
@@ -658,10 +649,7 @@ function App() {
         <div className="secret-step">
           <code className="secret-name">SPOTIFY_CLIENT_SECRET</code>
           <span className="secret-help">
-            From your app's page on the Spotify dashboard (Settings → "View client
-            secret"). Required: it's used to mint the token below via Spotify's confidential
-            flow, which (unlike the app's own PKCE login) yields a token that doesn't rotate —
-            so the poller's GitHub secret stays valid indefinitely.
+            On the Spotify dashboard: your app, Settings, View client secret.
           </span>
           <button
             className="btn ghost small"
@@ -672,7 +660,7 @@ function App() {
         </div>
 
         <div className="field">
-          <span>Client secret — never saved to disk, and cleared from here once used</span>
+          <span>Client secret. Never saved to disk, and cleared once used.</span>
           <input
             className="mono"
             name="client-secret"
@@ -681,7 +669,7 @@ function App() {
             ref={secretRef}
             defaultValue=""
             onChange={(e) => setHasSecret(e.target.value.trim() !== "")}
-            placeholder="paste your client secret to enable Generate token"
+            placeholder="paste your client secret"
             spellCheck={false}
             autoComplete="off"
           />
@@ -690,9 +678,8 @@ function App() {
         <div className="secret-step">
           <code className="secret-name">SPOTIFY_REFRESH_TOKEN</code>
           <span className="secret-help">
-            A dedicated, non-rotating token carrying only the recently-played scope —
-            independent of this app's own login, so the two can't invalidate each other.
-            Needs the client secret above.
+            A separate token carrying only the recently-played scope. It doesn&apos;t rotate,
+            so the secret stays valid. Needs the client secret above.
           </span>
           <button
             className="btn ghost small"
@@ -706,7 +693,7 @@ function App() {
 
         {historyToken && (
           <div className="field">
-            <span>Generated token — shown only here, never saved</span>
+            <span>Generated token. Shown only here, never saved.</span>
             <div className="dir-row">
               <input
                 className="mono"
@@ -727,7 +714,7 @@ function App() {
               <button
                 className="btn ghost"
                 onClick={() => setHistoryToken("")}
-                title="Clear it from the screen once it's saved on GitHub"
+                title="Clear from the screen"
               >
                 Done
               </button>
@@ -759,14 +746,14 @@ function App() {
               className="btn ghost"
               disabled={!repoSlug.includes("/")}
               onClick={() => openExternal(`https://github.com/${repoSlug}/actions`)}
-              title="Trigger or inspect the poll-plays workflow"
+              title="Run or inspect the logger workflow"
             >
               Workflow runs
             </button>
           </div>
           <p className="hint">
-            Add all three secrets on the secrets page ("New repository secret"), then run
-            the "Poll recently played" workflow from the workflow-runs page to verify.
+            Add all three secrets on the secrets page, then run the Poll recently played
+            workflow to check it works.
           </p>
         </div>
       </section>

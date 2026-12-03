@@ -145,17 +145,17 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
     <section className="card">
       <h2>6 · Backfill history from Spotify</h2>
       <p className="hint">
-        Your logger misses plays on busy days. Spotify&apos;s own export has all of them, back
-        to the day you created the account.
+        Your logger misses plays on busy days. Spotify&apos;s export has all of them, back to
+        the day you created the account.
       </p>
       <p className="hint">
-        Request <strong>Extended streaming history</strong> in your Spotify account privacy
-        settings — untick <em>Account data</em>, or you will only get one year. Unzip what they
-        email you, then point this at the folder.
+        Request <strong>Extended streaming history</strong> in your Spotify privacy settings.
+        Untick <em>Account data</em>, or you only get one year. Unzip what they email you, then
+        point this at the folder.
       </p>
 
       <div className="field">
-        <span>Unzipped export folder — the one holding the Streaming_History_Audio files</span>
+        <span>Unzipped export folder. The one holding the Streaming_History_Audio files.</span>
         <div className="dir-row">
           <input
             className="mono"
@@ -177,9 +177,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
 
       <div className="secret-step">
         <code className="secret-name">Check the export</code>
-        <span className="secret-help">
-          Reads the export and your log and reports what it would add. Writes nothing.
-        </span>
+        <span className="secret-help">Reports what it would add. Writes nothing.</span>
         <button
           className="btn ghost small"
           onClick={() => run(false)}
@@ -215,12 +213,12 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
             {report.new_inside_covered_range > 0 && !suspect && (
               <li className="hint">
                 {report.new_inside_covered_range.toLocaleString()} fall inside dates your log
-                already covers. Normal — these are the gaps between logger runs, not copies.
+                already covers. These are the gaps between logger runs, not copies.
               </li>
             )}
             {thresholdTooHigh && (
               <li className="secret-warn">
-                The 30-second cut-off looks wrong for your account: your log holds short
+                The 30-second cut-off looks wrong for your account. Your log holds short
                 streams at nearly the rate it holds full plays. By length, how many your log
                 has against how many it missed:
                 <br />
@@ -234,15 +232,15 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                   );
                 })}
                 <br />
-                Please open an issue with these numbers. Re-importing later costs nothing —
+                Please open an issue with these numbers. Re-importing later costs nothing:
                 plays already in your log are skipped.
               </li>
             )}
             {!thresholdTooHigh && report.short_already_logged > 0 && (
               <li className="hint">
                 {report.short_already_logged.toLocaleString()} of the streams skipped as too
-                short are already in your log. Expected — pausing and resuming a track writes
-                several records for one listen.
+                short are already in your log. Pausing and resuming a track writes several
+                records for one listen.
               </li>
             )}
             {noExactMatches && (
@@ -250,7 +248,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                 None of these matched a logged play exactly, though{" "}
                 {report.new_inside_covered_range.toLocaleString()} fall inside dates your log
                 covers. Merging would duplicate everything the two sources share.{" "}
-                <strong>Don&apos;t merge</strong> — please open an issue with these numbers.
+                <strong>Don&apos;t merge.</strong> Please open an issue with these numbers.
               </li>
             )}
             {timestampsDrift && !noExactMatches && (
@@ -265,19 +263,18 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
 
           {report.applied ? (
             <p className="status ok">
-              Merged {report.new_plays.toLocaleString()} plays into{" "}
-              <code>history/plays.jsonl</code> — commit &amp; push your data repo to keep
-              them.
+              Merged {report.new_plays.toLocaleString()} plays. Commit and push your data repo
+              to keep them.
             </p>
           ) : nothingToDo ? (
-            <p className="status ok">Nothing to add — your log already has all of it.</p>
+            <p className="status ok">Nothing to add. Your log already has all of it.</p>
           ) : (
             <div className="secret-step">
               <code className="secret-name">Merge into the log</code>
               <span className="secret-help">
                 Adds these to <code>history/plays.jsonl</code> in date order, skipping the{" "}
-                {report.duplicates.toLocaleString()} it already holds. Existing lines are kept
-                exactly as they are. Commit your data repo first — that commit is the undo.
+                {report.duplicates.toLocaleString()} it already holds. Commit your data repo
+                first. That commit is the undo.
               </span>
               <button
                 className="btn ghost small"
@@ -298,27 +295,27 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
       <div className="secret-step">
         <code className="secret-name">Fill in missing track details</code>
         <span className="secret-help">
-          Spotify&apos;s export leaves out the code that identifies a recording, the track
-          length, and all but one artist name. Without the code the History tab can&apos;t
-          tell which plays are already in your playlists, and counts some songs twice.
-          Without the length, a song you add from here has none until that playlist is next
-          sent. The artists only affect what the rows show. Commit your data repo first.
+          Spotify&apos;s export leaves out the recording code, the track length, and all but
+          one artist name. Without the code, the History tab marks songs you have filed as{" "}
+          <em>not in a playlist</em> and counts some of them twice. Commit your data repo
+          first.
           <details className="more">
-            <summary>How it works</summary>
-            A code names a recording; a track id only names one release of it. Without the
-            code, an imported play matches your playlists only on the exact release you
-            happened to play — so a song you filed years ago reads as{" "}
-            <em>not in a playlist</em>, and one song splits into two rows in the charts.
-            Artists are nearly cosmetic by comparison: a play is matched on its code first, so
-            the fuller list only decides for a playlist track that has no code of its own. The
-            length matters only to the playlist, and only because adding a song from here
-            writes the entry straight out of the row rather than asking Spotify.
+            <summary>What it fills in, and how</summary>
+            A code names a recording. A track id only names one release of it, so an imported
+            play matches your playlists on the exact release you happened to play, and one
+            song can split into two rows in the charts.
             <br />
-            The details come from your playlists and your log where they can, and from
-            Spotify for the rest, which briefly creates a private playlist called{" "}
+            The length is what a song added from the History tab shows in the playlist. Until
+            it is filled in, that row has none until you next send the playlist.
+            <br />
+            The artists are cosmetic. A play is matched on its code first, so the fuller list
+            only decides for a playlist track with no code of its own.
+            <br />
+            Details come from your playlists and your log where they can, and from Spotify for
+            the rest. That briefly creates a private playlist called{" "}
             <em>Setlist — temporary, safe to delete</em> to look them up in bulk.
-            Spotify&apos;s daily limit may stop it part way; it saves as it goes and the next
-            run carries on from there, so stopping costs nothing.
+            Spotify&apos;s daily limit may stop it part way. It saves as it goes and the next
+            run carries on, so stopping costs nothing.
           </details>
         </span>
         <button
@@ -346,7 +343,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
       {codes && busy === null && (
         <p className={codes.stopped ? "status warn" : "status ok"}>
           {codes.plays_updated === 0 && codes.stopped === null ? (
-            "Nothing to fill in — every play already carries what it can."
+            "Nothing to fill in. Every play already carries what it can."
           ) : (
             <>
               Filled in {codes.plays_updated.toLocaleString()} plays across{" "}
@@ -358,8 +355,8 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                 `${codes.unresolved.toLocaleString()} had nothing to give. `}
               {codes.stopped === null
                 ? "That is all of them. "
-                : `Stopped with ${codes.remaining.toLocaleString()} to go — run it again to carry on from here. `}
-              Commit &amp; push your data repo to keep this.
+                : `Stopped with ${codes.remaining.toLocaleString()} to go. Run it again to carry on. `}
+              Commit and push your data repo to keep this.
               {/* On its own line, and said once. Spliced mid-sentence it doubled the advice
                   up — "try again in a few minutes" followed by "run it again when you can",
                   and for a rate limit "try again in about 24 hours" followed by the same. */}
