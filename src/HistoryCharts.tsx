@@ -146,7 +146,7 @@ const ProfileGrid = memo(function ProfileGrid({
                         key={h}
                         className={`hm-cell ${step === 0 ? "zero" : ""}`}
                         style={step === 0 ? undefined : { background: `var(--heat-${step})` }}
-                        title={`${weekdayName(dow)} ${String(h).padStart(2, "0")}:00 — ${shown}`}
+                        title={`${weekdayName(dow)} ${String(h).padStart(2, "0")}:00 · ${shown}`}
                       />
                     );
                   })}
@@ -231,7 +231,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
   if (days.length === 0) {
     return (
       <p className="hint pad">
-        Nothing to chart yet — the log has no plays with a timestamp these charts can read.
+        Nothing to chart. No play in the log has a timestamp these charts can read.
       </p>
     );
   }

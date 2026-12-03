@@ -389,7 +389,7 @@ export default function Library() {
     edit(removeAtIndices(draft.tracks, selection));
     setStatus({
       kind: "ok",
-      msg: `Removed ${n} song${n === 1 ? "" : "s"} — review the changes and send when you're happy with it`,
+      msg: `Removed ${n} song${n === 1 ? "" : "s"}. Review and send when you're ready.`,
     });
   }
 
@@ -498,13 +498,13 @@ export default function Library() {
         changed === 0
           ? {
               kind: "err",
-              msg: `Nothing to normalize for "${group.title}" — the scan is out of date, it has been refreshed.`,
+              msg: `Nothing to normalise for "${group.title}". The scan was out of date, so it has been refreshed.`,
             }
           : {
               kind: "ok",
-              msg: `Normalized "${group.title}" across ${changed} playlist${
+              msg: `Normalised "${group.title}" across ${changed} playlist${
                 changed === 1 ? "" : "s"
-              } (staged — open each to review and send)`,
+              }, staged. Open each to review and send.`,
             }
       );
       void openDoctor(); // rescan with the fixes applied
@@ -533,7 +533,7 @@ export default function Library() {
       if (added.length === 0) {
         setStatus({
           kind: "ok",
-          msg: `Nothing to merge — every song in "${source.name}" is already here`,
+          msg: `Nothing to merge. Every song in "${source.name}" is already here.`,
         });
       } else {
         edit(tracks);
@@ -542,7 +542,7 @@ export default function Library() {
           kind: "ok",
           msg: `Added ${added.length} song${added.length === 1 ? "" : "s"} from "${
             source.name
-          }"${skipped > 0 ? `, skipped ${skipped} already here` : ""} — review the changes and send when you're happy with it`,
+          }"${skipped > 0 ? `, skipped ${skipped} already here` : ""}. Review and send when you're ready.`,
         });
       }
       setMergeOpen(false);
@@ -655,7 +655,7 @@ export default function Library() {
     if (affected.length === 0) {
       setStatus({
         kind: "err",
-        msg: "Nothing to remove — the scan is out of date, it has been refreshed.",
+        msg: "Nothing to remove. The scan was out of date, so it has been refreshed.",
       });
       void openStale();
       return;
@@ -679,7 +679,7 @@ export default function Library() {
       }
       setStatus({
         kind: "ok",
-        msg: `Removed ${songs} from ${lists} (staged — open each to review and send)`,
+        msg: `Removed ${songs} from ${lists}, staged. Open each to review and send.`,
         undo: () => restoreStaged(before),
       });
       void openStale(); // rescan so the pruned songs are gone from the list
@@ -705,7 +705,7 @@ export default function Library() {
       }
       setStatus({
         kind: "ok",
-        msg: `Added "${track.title}" to "${target.name}" (staged — send to apply on Spotify)`,
+        msg: `Added "${track.title}" to "${target.name}", staged. Send it to apply on Spotify.`,
       });
       void loadList(); // refresh the modified dot
     } catch (e) {
@@ -798,7 +798,7 @@ export default function Library() {
     toggleSort("index");
     setStatus({
       kind: "ok",
-      msg: `Reordered by ${was} — review the changes and send when you're happy with it`,
+      msg: `Reordered by ${was}. Review and send when you're ready.`,
     });
   }
 
@@ -920,7 +920,7 @@ export default function Library() {
             </svg>
           )}
           {p.spotify_id === "" && (
-            <span className="local-badge" title="Not on Spotify yet — send to create it">
+            <span className="local-badge" title="Not on Spotify yet. Send to create it">
               new
             </span>
           )}
@@ -973,7 +973,7 @@ export default function Library() {
     const from = draft.tracks.findIndex((x) => x.id === t.id);
     const next = draft.tracks.slice(from + 1).find(playable);
     if (!next) {
-      setStatus({ kind: "err", msg: "No playable track from here — the rest are unavailable on Spotify." });
+      setStatus({ kind: "err", msg: "Nothing playable from here. The rest are unavailable on Spotify." });
       return;
     }
     void player?.play(ctx, next.id);
@@ -1092,7 +1092,7 @@ export default function Library() {
               )}
               {filtered.length === 0 && (
                 <p className="hint pad">
-                  {listBusy ? "Loading…" : "No playlists yet — add some from Setup."}
+                  {listBusy ? "Loading…" : "Add playlists from Setup first."}
                 </p>
               )}
             </>
@@ -1124,7 +1124,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "songs" ? "active" : ""}`}
             onClick={() => void openSongs()}
-            title="All songs — browse every song across all your playlists"
+            title="All songs: every song across all your playlists"
             aria-label="All songs"
           >
             <IcoSongs />
@@ -1132,7 +1132,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "doctor" ? "active" : ""}`}
             onClick={() => void openDoctor()}
-            title="Cleanup — scan your whole library for duplicate and unavailable tracks"
+            title="Cleanup: find duplicate and unavailable tracks"
             aria-label="Cleanup"
           >
             <IcoClean />
@@ -1140,7 +1140,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "stale" ? "active" : ""}`}
             onClick={() => void openStale()}
-            title="Stale tracks — find tracks you rarely or never play"
+            title="Stale tracks: tracks you rarely or never play"
             aria-label="Stale tracks"
           >
             <IcoClock />
@@ -1148,7 +1148,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "status" ? "active" : ""}`}
             onClick={() => void openStatus()}
-            title="Status — unsent edits, drift from Spotify, and lint issues"
+            title="Status: unsent edits, drift from Spotify, and lint issues"
             aria-label="Status"
           >
             <IcoStatus />
@@ -1156,7 +1156,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "similarity" ? "active" : ""}`}
             onClick={() => void openSimilarity()}
-            title="Similarity map — see which playlists have similar audio profiles"
+            title="Similarity map: which playlists have similar audio profiles"
             aria-label="Similarity map"
           >
             <IcoMap />
@@ -1241,7 +1241,7 @@ export default function Library() {
                     {draft.tracks.length} tracks ·{" "}
                     {fmtTotal(draft.tracks.reduce((a, t) => a + (t.duration_ms ?? 0), 0))}
                     {dirty ? " · unsaved" : staged ? " · staged (not sent)" : ""}
-                    {!draft.spotify_id && " · not on Spotify yet — send to create it"}
+                    {!draft.spotify_id && " · not on Spotify. Send to create it"}
                   </p>
                 </div>
               </div>
@@ -1250,7 +1250,7 @@ export default function Library() {
                   className="btn ghost"
                   onClick={undo}
                   disabled={busyWriting || !canUndo}
-                  title="Undo the last edit (Ctrl+Z). Steps back one change at a time, unlike Revert."
+                  title="Undo the last edit (Ctrl+Z). One change at a time"
                 >
                   Undo
                 </button>
@@ -1387,11 +1387,11 @@ export default function Library() {
                     <span>Metrics</span>
                     {aggregates && (
                       <span className="hint">
-                        {aggregates.analyzed}/{aggregates.total} analyzed
+                        {aggregates.analyzed}/{aggregates.total} analysed
                         {metricsOpen && outliers.size > 0
                           ? ` · ${outliers.size} outlier${outliers.size > 1 ? "s" : ""}`
                           : ""}
-                        {showAnalyzing ? " · analyzing…" : ""}
+                        {showAnalyzing ? " · analysing…" : ""}
                       </span>
                     )}
                   </button>
@@ -1547,14 +1547,14 @@ export default function Library() {
 
             {sortKey !== "index" && !inDiff && (
               <p className="sort-note hint">
-                Sorted by {sortKey} — display only; the playlist's saved order is unchanged.
+                Sorted by {sortKey}. Display only. The saved order is unchanged.
                 <button
                   className="link"
                   onClick={applySortOrder}
                   disabled={!canApplySort}
                   title={
                     canApplySort
-                      ? "Reorder the playlist to match this view (staged — review and send)"
+                      ? "Reorder the playlist to match this view. Staged, so you review and send it"
                       : "Waiting for the remaining audio features"
                   }
                 >

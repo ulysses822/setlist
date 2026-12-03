@@ -84,7 +84,7 @@ export default function IssuesStrip({ doctor, blocked }: IssuesStripProps) {
               <div className="issue-group-head">
                 <span>Unavailable tracks</span>
                 <span className="hint">
-                  greyed out on Spotify — find a near-identical playable swap
+                  greyed out on Spotify. Find a playable swap
                 </span>
               </div>
               {lint.unavailable.map(({ track: u, index }) => {

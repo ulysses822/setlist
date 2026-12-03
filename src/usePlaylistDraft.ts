@@ -459,7 +459,7 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
       setSession(sessionOf(session.file, mirror));
       dropUndoHistory();
       host.onTracksLoaded(mirror.tracks);
-      onStatus({ kind: "ok", msg: "Reverted — edits discarded" });
+      onStatus({ kind: "ok", msg: "Reverted. Edits discarded." });
       onLibraryChanged();
     } catch (e) {
       onStatus({ kind: "err", msg: String(e) });
@@ -480,8 +480,8 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
         // `persist` cleared the staged file rather than writing one: the edits cancelled out,
         // so there is nothing to save that Spotify doesn't already have.
         msg: cancelled
-          ? "No changes — already matches the Spotify mirror"
-          : "Saved (cached locally; not yet pushed to Spotify)",
+          ? "No changes. Already matches Spotify."
+          : "Saved locally. Not sent to Spotify yet.",
       });
       onLibraryChanged();
     } catch (e) {
@@ -493,7 +493,7 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
 
   async function push() {
     if (!session) return;
-    if (!(await confirm(`Push "${session.draft.name}" to Spotify?`, "Push"))) return;
+    if (!(await confirm(`Send "${session.draft.name}" to Spotify?`, "Send"))) return;
     void resolveConflict("safe");
   }
 
@@ -522,7 +522,7 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
         setConflict(res.conflict);
         onStatus({
           kind: "err",
-          msg: "Spotify changed since your last sync — choose how to resolve.",
+          msg: "Spotify changed since your last sync. Choose how to resolve.",
         });
         return;
       }
@@ -538,7 +538,7 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
             ? { kind: "warn", msg: res.warning }
             : {
                 kind: "ok",
-                msg: `Pushed — Spotify now matches (${res.playlist.tracks.length} tracks)`,
+                msg: `Sent. Spotify now matches (${res.playlist.tracks.length} tracks).`,
               }
         );
         onLibraryChanged();

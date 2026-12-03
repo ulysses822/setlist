@@ -220,11 +220,11 @@ export default function SimilarityView({
           <h2>Similarity map</h2>
           <p className="hint">
             {busy
-              ? "Analyzing your library…"
+              ? "Analysing your library…"
               : placed && basis
               ? `Captures ${Math.round(basis.varExplained * 100)}% of the variation across ${
                   placed.length
-                } playlists. Closer = more similar. Axes stay fixed — Recalculate to re-fit.`
+                } playlists. Closer means more similar. Axes stay fixed until you recalculate.`
               : "A 2D map of how your playlists' audio profiles relate."}
           </p>
         </div>
@@ -270,7 +270,7 @@ export default function SimilarityView({
             <button
               className="btn ghost"
               onClick={refit}
-              title="Re-fit the axes to your current playlists. The map is otherwise frozen so edits don't reshuffle it."
+              title="Re-fit the axes to your current playlists"
             >
               Recalculate
             </button>
@@ -286,9 +286,9 @@ export default function SimilarityView({
       ) : !placed || !basis ? (
         <p className="hint pad">
           {entries.length === 0
-            ? "No playlists yet — add some from Setup."
-            : `Need at least 3 playlists with ${PCA_MIN_ANALYZED}+ analyzed tracks to draw a map. ` +
-              "Open a few playlists so their audio features get analyzed, then come back."}
+            ? "Add playlists from Setup first."
+            : `Needs 3 playlists with ${PCA_MIN_ANALYZED}+ analysed tracks to draw a map. ` +
+              "Open a few playlists so their audio features are fetched, then come back."}
         </p>
       ) : (
         <>
@@ -309,7 +309,7 @@ export default function SimilarityView({
                   onMouseLeave={() => setHovered(null)}
                   onClick={() => onOpenPlaylist(p.file)}
                 >
-                  <title>{`${p.name} — ${p.analyzed}/${p.total} analyzed`}</title>
+                  <title>{`${p.name} · ${p.analyzed}/${p.total} analysed`}</title>
                   {p.leader && (
                     <line
                       className="simmap-leader"

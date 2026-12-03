@@ -165,6 +165,13 @@ async function fetchRecent(accessToken) {
       isrc: it.track.external_ids?.isrc ?? null,
       title: it.track.name ?? "",
       artists: Array.isArray(it.track.artists) ? it.track.artists.map((a) => a.name) : [],
+      // Free here, and the only place it is free. Adding a song to a playlist from the
+      // History tab writes a staged entry out of what the row holds and asks Spotify
+      // nothing, so a length the log never recorded is a length the entry cannot have —
+      // it showed as a blank in the playlist until the playlist was next sent and pulled
+      // back. The export has no track length to merge in, so the back catalogue is filled
+      // by `history/codes.rs` instead; this covers everything logged from here on.
+      duration_ms: it.track.duration_ms ?? null,
     }));
   if (plays.length < items.length) {
     console.log(`Skipped ${items.length - plays.length} item(s) with no usable track.`);

@@ -199,6 +199,9 @@ export interface Play {
   isrc: string | null;
   title: string;
   artists: string[];
+  /** Logged by the poller, and filled in for older plays by the fill. Null until one of
+   *  them has reached this release. */
+  duration_ms: number | null;
   /** False when no active playlist holds this track. Archived ones don't count. */
   in_library: boolean;
 }
@@ -234,6 +237,7 @@ export interface TopTrack {
   isrc: string | null; // see Play.isrc
   title: string;
   artists: string[];
+  duration_ms: number | null; // see Play.duration_ms
   count: number;
   in_library: boolean;
 }

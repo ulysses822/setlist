@@ -271,7 +271,17 @@ lines across byte-for-byte rather than re-serialising them (it is the one file h
 cannot regenerate, and a reformatting rewrite can drop a field this version doesn't read), and
 swaps the replacement in by rename. Any future writer inherits all of that.
 
-And two measurements, so nobody re-derives them. **Size is not a problem:** 174 bytes a play, compressing
+**Every field on a line is there because nothing else can supply it.** The log carries the
+title, the artists, the ISRC and the track length as well as the id and the timestamp, and
+that looks like duplication of the playlist files until you remember that the tab's subject is
+plays *no playlist holds* — there is nothing to join to. The ISRC is the one that decides
+matching; the length is there because `stageAdd.ts` builds a staged playlist entry out of the
+row and asks Spotify nothing, so a length the log hasn't got is a blank in the playlist until
+that playlist is next sent. The export has neither, which is why `history/codes.rs` exists and
+why it asks about a release that is missing *either*.
+
+And two measurements, so nobody re-derives them. **Size is not a problem:** 174 bytes a play
+before `duration_ms`, compressing
 19×, so a decade of listening (~117,000 plays) is 19.4 MB on disk but about 1.0 MB in the git
 pack, parsed in ~105 ms in *Node* and faster in Rust, with a summary payload of 340 KB over
 IPC. One file is correct at that size; splitting by year buys nothing measurable and

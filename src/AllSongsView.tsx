@@ -107,7 +107,7 @@ export default function AllSongsView({
         <p className="hint pad">Loading your library…</p>
       ) : songs.length === 0 ? (
         <p className="hint pad">
-          {total === 0 ? "No songs yet — add playlists from Setup." : "No songs match that filter."}
+          {total === 0 ? "Add playlists from Setup first." : "No songs match that filter."}
         </p>
       ) : (
         <ol className="lib-list">
@@ -127,7 +127,7 @@ export default function AllSongsView({
                   trackId={track.id}
                   title={
                     local
-                      ? "Local file — playable only in the Spotify desktop app"
+                      ? "Local file. Plays only in the Spotify desktop app"
                       : unavailable
                       ? "Unavailable on Spotify"
                       : "Play"

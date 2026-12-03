@@ -186,9 +186,8 @@ export default function StaleView({
 
       {noLog ? (
         <p className="hint pad">
-          No listening history yet. Set up the logger in <strong>Setup → Install logger</strong>{" "}
-          (and add the GitHub secrets) — once it's recorded some plays, your least-played
-          tracks show up here.
+          No listening history yet. Set up the logger in <strong>Setup</strong>, step 5.
+          Your least-played tracks show up here once it has recorded some plays.
         </p>
       ) : (
         <>
@@ -268,8 +267,8 @@ export default function StaleView({
           ) : rows.length === 0 ? (
             <p className="hint pad">
               {allSongs.length === 0
-                ? "No songs yet — add playlists from Setup."
-                : "Nothing matches — every track here has been played within that window."}
+                ? "Add playlists from Setup first."
+                : "Every track here was played within that window."}
             </p>
           ) : (
             <ol className="lib-list">

@@ -36,7 +36,7 @@ export default function AddBox({
           aria-label="Search Spotify for a song or album"
           placeholder={
             blocked
-              ? "Search paused — Spotify rate limit"
+              ? "Search paused: Spotify rate limit"
               : "Search Spotify for a song or album…"
           }
           value={adder.query}

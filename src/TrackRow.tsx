@@ -217,7 +217,7 @@ export default function TrackRow({
         {local && (
           <span
             className="local-tag"
-            title="Local file added on Spotify — playable only in the Spotify desktop app"
+            title="Local file. Plays only in the Spotify desktop app"
           >
             local
           </span>
@@ -225,7 +225,7 @@ export default function TrackRow({
         {unavailable && (
           <span
             className="unavail-tag"
-            title="Greyed out on Spotify — unavailable in your region or removed. Can't be played by any Spotify client."
+            title="Unavailable on Spotify. Removed, or not in your region"
           >
             unavailable
           </span>
@@ -290,9 +290,9 @@ export default function TrackRow({
           trackId={track.id}
           title={
             local
-              ? "Local file — playable only in the Spotify desktop app"
+              ? "Local file. Plays only in the Spotify desktop app"
               : unavailable
-              ? "Unavailable on Spotify — plays from the next available track"
+              ? "Unavailable on Spotify. Plays from the next available track"
               : "Play in Setlist"
           }
           disabled={local}

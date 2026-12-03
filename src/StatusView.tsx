@@ -112,7 +112,7 @@ export default function StatusView({
             {busy
               ? "Reading your playlists…"
               : rows.length === 0
-              ? "No playlists yet — add some from Setup."
+              ? "Add playlists from Setup first."
               : [
                   driftChecked
                     ? `${counts.drifted} drifted`
@@ -156,8 +156,7 @@ export default function StatusView({
         <p className="hint pad">Loading…</p>
       ) : rows.length === 0 ? (
         <p className="hint pad">
-          Nothing to show yet. Add your playlists from <strong>Setup</strong>, then come
-          back here for a library-wide overview.
+          Add your playlists from <strong>Setup</strong> first.
         </p>
       ) : (
         <table className="status-table">
@@ -201,7 +200,7 @@ export default function StatusView({
                       <button
                         className="status-badge issues"
                         onClick={() => onOpenPlaylist(r.file)}
-                        title="Open the editor to review and clean these up"
+                        title="Open the editor to clean these up"
                       >
                         {[
                           r.redundant > 0 ? `${r.redundant} dup` : null,
@@ -214,7 +213,7 @@ export default function StatusView({
                   </td>
                   <td>
                     {!r.hasRemote ? (
-                      <span className="status-muted" title="Created locally — not on Spotify yet">
+                      <span className="status-muted" title="Created locally. Not on Spotify yet">
                         local
                       </span>
                     ) : drift === "checking" ? (
@@ -223,7 +222,7 @@ export default function StatusView({
                       <button
                         className="status-badge drifted"
                         onClick={() => onOpenPlaylist(r.file)}
-                        title="Spotify changed since your last sync — open to review"
+                        title="Spotify changed since your last sync. Open to review"
                       >
                         Drifted
                       </button>
