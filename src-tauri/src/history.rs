@@ -117,6 +117,10 @@ struct LogLine {
     title: String,
     #[serde(default)]
     artists: Vec<String>,
+    /// Absent on every line written before the poller recorded it, same as `isrc`, and
+    /// filled in for the back catalogue by `codes.rs`.
+    #[serde(default)]
+    duration_ms: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -128,6 +132,9 @@ pub struct Play {
     pub isrc: Option<String>,
     pub title: String,
     pub artists: Vec<String>,
+    /// Carried out for the same reason as `isrc`: a staged add is built from the row, so a
+    /// length the log doesn't hold is a length the playlist entry won't have either.
+    pub duration_ms: Option<u64>,
     /// False when no active playlist holds this track. Archived playlists don't count, the
     /// same way they don't anywhere else in the app — archiving one is saying it's out of
     /// the set you curate.
@@ -216,6 +223,7 @@ pub struct RawPlay {
     pub isrc: Option<String>,
     pub title: String,
     pub artists: Vec<String>,
+    pub duration_ms: Option<u64>,
     /// Local calendar day, YYYY-MM-DD, which sorts and range-compares as a string.
     pub local_day: String,
     /// 0 = Monday, matching the profile chart's row order.
@@ -259,6 +267,8 @@ pub struct TopTrack {
     pub isrc: Option<String>,
     pub title: String,
     pub artists: Vec<String>,
+    /// See `Play::duration_ms`.
+    pub duration_ms: Option<u64>,
     pub count: u32,
     pub in_library: bool,
 }
@@ -309,6 +319,7 @@ fn parse_line(line: &str) -> Option<RawPlay> {
         title: p.title,
         artists: p.artists,
         isrc: p.isrc.as_deref().and_then(isrc_key),
+        duration_ms: p.duration_ms,
     })
 }
 
@@ -388,6 +399,7 @@ fn to_play(p: &RawPlay, library: &Library) -> Play {
         isrc: p.isrc.clone(),
         title: p.title.clone(),
         artists: p.artists.clone(),
+        duration_ms: p.duration_ms,
         in_library: in_library(p, library),
     }
 }
@@ -588,6 +600,10 @@ pub fn top_tracks(
         /// release Spotify served most recently, which is the one most likely still playable
         /// and carrying current metadata.
         newest: usize,
+        /// Taken from the first play of the group that has one, rather than from `newest`:
+        /// the length belongs to the recording, so any play of it will do, and holding out
+        /// for the newest release would show a blank wherever only an older line was filled.
+        duration_ms: Option<u64>,
     }
 
     let mut groups: HashMap<&str, Group> = HashMap::new();
@@ -604,6 +620,7 @@ pub fn top_tracks(
                 g.count += 1;
                 g.in_library = g.in_library || in_library(p, library);
                 g.newest = i;
+                g.duration_ms = g.duration_ms.or(p.duration_ms);
             }
             None => {
                 groups.insert(
@@ -612,6 +629,7 @@ pub fn top_tracks(
                         count: 1,
                         in_library: in_library(p, library),
                         newest: i,
+                        duration_ms: p.duration_ms,
                     },
                 );
             }
@@ -660,6 +678,7 @@ pub fn top_tracks(
                 isrc: p.isrc.clone(),
                 title: title_of(g.newest).to_string(),
                 artists: p.artists.clone(),
+                duration_ms: g.duration_ms,
                 count: g.count,
                 in_library: g.in_library,
             }
@@ -1243,6 +1262,41 @@ mod tests {
         // The release played most recently, which is the one Spotify served last and so the
         // one most likely still playable.
         assert_eq!(top[0].id, "spotify:track:release2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_rolled_up_song_takes_its_length_from_whichever_play_of_it_has_one() {
+        // The length belongs to the recording, so any play of it will do — and the newest
+        // play, which is the row's representative in every other respect, is exactly the one
+        // most likely to be an import line with no length in it.
+        let dir = unique_dir("logtopdur");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:rel1","played_at":"2026-03-10T12:00:00Z","isrc":"GBAAA0000001","title":"One Song","artists":["A"],"duration_ms":211000}"#,
+                r#"{"track_id":"spotify:track:rel2","played_at":"2026-03-10T13:00:00Z","isrc":"GBAAA0000001","title":"One Song","artists":["A"]}"#,
+            ],
+        );
+        let top = top_tracks(&dir, &ids(&[]), "2026-03-01", "2026-03-31", false, 10).unwrap();
+        assert_eq!(top.len(), 1);
+        assert_eq!(top[0].id, "spotify:track:rel2", "newest release still wins");
+        assert_eq!(top[0].duration_ms, Some(211_000));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_log_line_written_before_the_poller_carried_a_length_still_reads() {
+        let dir = unique_dir("lognodur");
+        write_log(
+            &dir,
+            &[
+                r#"{"track_id":"spotify:track:old","played_at":"2026-03-10T12:00:00Z","title":"Old","artists":[]}"#,
+            ],
+        );
+        let log = rows(&dir, &ids(&[]));
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].duration_ms, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

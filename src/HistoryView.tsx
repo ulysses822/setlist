@@ -400,6 +400,7 @@ export default function HistoryView() {
                         isrc: p.isrc,
                         title: p.title,
                         artists: p.artists,
+                        duration_ms: p.duration_ms,
                       }}
                       disabled={isLocalTrack(p.track_id)}
                       onDone={(name, added) => {

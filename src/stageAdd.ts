@@ -30,6 +30,10 @@ export interface AddableTrack {
   isrc: string | null;
   title: string;
   artists: string[];
+  /** Null for a play the poller logged before it recorded lengths and the fill has not
+   *  reached. The row shows a dash for the length either way, so there is nothing here the
+   *  playlist is being denied. */
+  duration_ms: number | null;
 }
 
 /**
@@ -40,10 +44,10 @@ export interface AddableTrack {
  * can fail — and it did, with the add refused for the rest of a rate-limit cooldown that had
  * nothing to do with it.
  *
- * What that costs is `duration_ms` and `is_playable`, which the log does not record. Both
- * are already optional, both are already absent on playlists pulled before they existed, and
- * both are refilled the next time this playlist is pulled — which it will be, because the
- * song only reaches Spotify through a send and a send is followed by a pull.
+ * What that costs is `is_playable`, which nothing local records. It is already optional, it
+ * is already absent on playlists pulled before it existed, and it is refilled the next time
+ * this playlist is pulled — which it will be, because the song only reaches Spotify through a
+ * send and a send ends by reading the playlist back.
  */
 export async function addTrackToPlaylist(
   file: string,
@@ -56,7 +60,7 @@ export async function addTrackToPlaylist(
     artists: track.artists,
     added_at: null,
     added_by: null,
-    duration_ms: null,
+    duration_ms: track.duration_ms,
     is_playable: null,
   };
 
