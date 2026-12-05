@@ -2438,7 +2438,7 @@ body {
 
 .lib-row {
   display: grid;
-  grid-template-columns: 24px minmax(160px, 1.4fr) minmax(120px, 1fr) 1.6fr 52px;
+  grid-template-columns: 24px minmax(160px, 1.4fr) minmax(120px, 1fr) minmax(96px, 1.6fr) 52px;
   align-items: center;
   gap: 10px;
   padding: 5px 6px;
@@ -2511,7 +2511,8 @@ body {
 
 .lib-in {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
   gap: 4px;
 }
 
@@ -2524,6 +2525,16 @@ body {
   padding: 1px 8px;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* The count standing in for the chips that did not fit. Never shrinks: it is the part of
+   the row that says something is missing. */
+.chip-more {
+  flex: 0 0 auto;
+  cursor: default;
 }
 
 .lib-chip:hover {
@@ -2539,7 +2550,7 @@ body {
 
 /* Stale-track view: same row, with "last played" + play-count columns before the chips. */
 .stale-row {
-  grid-template-columns: 20px 24px minmax(140px, 1.3fr) minmax(120px, 1fr) 96px 44px 1.4fr;
+  grid-template-columns: 20px 24px minmax(130px, 1.3fr) minmax(110px, 1fr) 80px 44px minmax(96px, 1.4fr);
 }
 
 .stale-when {
