@@ -790,7 +790,7 @@ body {
 .btn {
   background: var(--accent);
   color: var(--on-accent);
-  border: none;
+  border: 1px solid transparent;
   border-radius: 999px;
   padding: 10px 20px;
   font-weight: 600;
@@ -3187,6 +3187,13 @@ body {
 /* Compact confirm dialog (in-app replacement for window.confirm). */
 .confirm-modal {
   width: 420px;
+}
+
+/* The hint's own 4px top margin assumes a heading above it. After a paragraph it reads as
+   a fourth line of the same block, which in the delete dialog puts the instruction inside
+   the warning. */
+.confirm-msg + .hint {
+  margin-top: 12px;
 }
 
 .confirm-msg {
