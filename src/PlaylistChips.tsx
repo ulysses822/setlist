@@ -5,11 +5,11 @@
 // to be in, which read as a ragged list rather than a table. A fixed number of chips plus a
 // count keeps every row the same height.
 //
-// One chip, because two is not a width that holds. At the 880 floor the column is about
-// 96px, and two chips sharing it crush to 18px each — narrower than the ellipsis. Fitting
-// chips to the measured column would mean observing the width of every row, which is a lot
-// of machinery for a second chip at wide windows. The count is never a silent truncation: it
-// says how many more there are, and names them on hover.
+// Two chips, tuned for the default window rather than the floor. Fitting chips to the
+// measured column would mean observing the width of every row, which is a lot of machinery
+// for the third chip, so the count is fixed and the narrow window takes the hit: at 880 the
+// two share about 120px and ellipsise hard. The count is never a silent truncation — it says
+// how many more there are, and names them on hover.
 
 /** One playlist a song appears in. */
 export interface ChipTarget {
@@ -17,7 +17,7 @@ export interface ChipTarget {
   name: string;
 }
 
-const VISIBLE = 1;
+const VISIBLE = 2;
 
 export default function PlaylistChips({
   playlists,
