@@ -434,6 +434,7 @@ function App() {
       <main className="app">
       <header className="hero">
         <h1 className="wordmark">Setlist</h1>
+        <p className="tagline">Curate, version and analyse your Spotify playlists.</p>
         <p className="version">v{__APP_VERSION__}</p>
       </header>
 
