@@ -519,11 +519,9 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
         return;
       }
       if (res.status === "conflict" && res.conflict) {
+        // No status line with it: the dialog's own heading says this, and `onStatus(null)`
+        // above has already cleared whatever was there.
         setConflict(res.conflict);
-        onStatus({
-          kind: "err",
-          msg: "Spotify changed since your last sync. Choose how to resolve.",
-        });
         return;
       }
       if (res.playlist) {

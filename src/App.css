@@ -3203,16 +3203,6 @@ body {
   white-space: pre-line; /* honor \n\n in messages */
 }
 
-.confirm-modal .modal-actions {
-  flex-direction: row;
-  justify-content: flex-end;
-  margin-top: 22px;
-}
-
-.confirm-modal .modal-actions .btn {
-  width: auto;
-  min-width: 96px;
-}
 
 .lib-status {
   position: fixed;
