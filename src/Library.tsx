@@ -1482,6 +1482,7 @@ export default function Library() {
                 />
               )}
               <span />
+              <span />
               <button
                 className={`th-sort ${sortKey === "index" ? "active" : ""}`}
                 onClick={() => toggleSort("index")}
@@ -1527,7 +1528,6 @@ export default function Library() {
               >
                 Time{sortKey === "duration" ? (sortDir === "asc" ? " ▲" : " ▼") : ""}
               </button>
-              <span />
               <span />
             </div>
 

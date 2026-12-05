@@ -201,6 +201,23 @@ export default function TrackRow({
           {status === "added" ? "+" : status === "removed" ? "−" : status === "moved" ? "↕" : ""}
         </span>
       )}
+      {removed ? (
+        <span />
+      ) : (
+        <RowPlayButton
+          className="t-play"
+          trackId={track.id}
+          title={
+            local
+              ? "Local file. Plays only in the Spotify desktop app"
+              : unavailable
+              ? "Unavailable on Spotify. Plays from the next available track"
+              : "Play in Setlist"
+          }
+          disabled={local}
+          onPlay={() => onPlay(track)}
+        />
+      )}
       <span className="t-num">
         {isPlaying ? (
           <span className="eq" aria-label="Now playing">
@@ -282,23 +299,6 @@ export default function TrackRow({
         </span>
       )}
       <span className="t-dur">{fmtDuration(track.duration_ms)}</span>
-      {removed ? (
-        <span />
-      ) : (
-        <RowPlayButton
-          className="t-play"
-          trackId={track.id}
-          title={
-            local
-              ? "Local file. Plays only in the Spotify desktop app"
-              : unavailable
-              ? "Unavailable on Spotify. Plays from the next available track"
-              : "Play in Setlist"
-          }
-          disabled={local}
-          onPlay={() => onPlay(track)}
-        />
-      )}
       {editable ? (
         <button className="t-remove" title="Remove" onClick={() => onRemove(index)}>
           ×
