@@ -564,7 +564,10 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
     busy,
     sync,
     conflict,
-    dismissConflict: () => setConflict(null),
+    dismissConflict: () => {
+      setConflict(null);
+      onStatus({ kind: "warn", msg: "Not sent. Spotify changed since your last sync." });
+    },
     dismissSync: () => setSync(null),
     closeDeleted: () => {
       setSession(null);
