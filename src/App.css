@@ -290,6 +290,12 @@ body {
   font-weight: 600;
 }
 
+/* The row is baseline-aligned for its text, which leaves a button with no baseline of
+   its own sitting high. Centre the icon against the row instead. */
+.play-row .lib-play {
+  align-self: center;
+}
+
 /* Anchors the add menu, which is absolutely positioned against it. */
 .row-add {
   position: relative;
@@ -356,7 +362,7 @@ body {
    does without being rebuilt by hand. */
 
 .history-views {
-  margin: 12px 0 4px;
+  margin: 0 0 14px;
 }
 
 /* The count and the pager share a line: the pager is only there when there is more than one
@@ -387,7 +393,7 @@ body {
   gap: 8px;
   flex-wrap: wrap;
   font-size: 13px;
-  margin: 14px 0 4px;
+  margin: 0 0 4px;
 }
 
 .crumb .sep {
@@ -409,7 +415,7 @@ body {
   align-items: baseline;
   gap: 10px;
   flex-wrap: wrap;
-  margin: 18px 0 2px;
+  margin: 18px 0 8px;
 }
 
 .chart-head h3 {
@@ -924,20 +930,26 @@ body {
 }
 
 .secret-name {
-  flex: 0 0 auto;
-  min-width: 200px;
+  flex: 0 0 216px;
   font-size: 12px;
   color: var(--accent);
 }
 
 .secret-help {
   flex: 1;
+  min-width: 0;
   font-size: 12px;
   color: var(--muted);
 }
 
 .secret-step .btn {
   flex: 0 0 auto;
+}
+
+/* Matches .field's own bottom margin: a field between secret rows otherwise sits hard
+   against the divider above it and 14px clear of the row below. */
+.secret-step + .field {
+  margin-top: 14px;
 }
 
 .probe li.ok .mark {
@@ -1622,7 +1634,7 @@ body {
 
 .track {
   display: grid;
-  grid-template-columns: 20px 18px 26px 1fr 1fr 52px 24px 24px;
+  grid-template-columns: 20px 24px 26px 1fr 1fr 52px 24px 24px;
   align-items: center;
   gap: 10px;
   padding: 7px 6px;
@@ -1635,7 +1647,7 @@ body {
    column sizes to its content (fixed-width cells), so header and rows stay aligned
    regardless of how many columns are selected. */
 .track.with-feats {
-  grid-template-columns: 20px 18px 26px 1fr 1fr max-content 52px 24px 24px;
+  grid-template-columns: 20px 24px 26px 1fr 1fr max-content 52px 24px 24px;
 }
 
 .track.has-outlier {
@@ -1660,7 +1672,7 @@ body {
 /* Track table header row — mirrors the .track grid so columns line up. */
 .tracks-header {
   display: grid;
-  grid-template-columns: 20px 18px 26px 1fr 1fr 52px 24px 24px;
+  grid-template-columns: 20px 24px 26px 1fr 1fr 52px 24px 24px;
   align-items: end;
   gap: 10px;
   padding: 0 6px 6px;
@@ -1672,7 +1684,7 @@ body {
 }
 
 .tracks-header.with-feats {
-  grid-template-columns: 20px 18px 26px 1fr 1fr max-content 52px 24px 24px;
+  grid-template-columns: 20px 24px 26px 1fr 1fr max-content 52px 24px 24px;
 }
 
 .tracks-header .th-right {
@@ -2249,7 +2261,7 @@ body {
 
 /* Per-playlist issues strip (above the track list). */
 .issues-strip {
-  margin-bottom: 10px;
+  margin-bottom: 14px;
   border: 1px solid rgb(var(--warn-rgb) / 0.35);
   border-radius: 8px;
   background: rgb(var(--warn-rgb) / 0.05);
