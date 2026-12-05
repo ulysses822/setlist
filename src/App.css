@@ -2136,7 +2136,13 @@ body {
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
-  margin-bottom: 8px;
+  margin-bottom: 14px;
+}
+
+/* The five overlays open with different first blocks, each with its own top margin. The
+   header sets the gap so they all start at the same place. */
+.doctor > .doctor-head + * {
+  margin-top: 0;
 }
 
 .doctor-head h2 {
@@ -2251,7 +2257,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 280px;
+  flex: 0 0 200px;
 }
 
 .di-meta {
@@ -2432,7 +2438,7 @@ body {
 
 .lib-row {
   display: grid;
-  grid-template-columns: 24px minmax(160px, 1.4fr) 1fr 1.6fr 52px;
+  grid-template-columns: 24px minmax(160px, 1.4fr) minmax(120px, 1fr) 1.6fr 52px;
   align-items: center;
   gap: 10px;
   padding: 5px 6px;
@@ -2533,7 +2539,7 @@ body {
 
 /* Stale-track view: same row, with "last played" + play-count columns before the chips. */
 .stale-row {
-  grid-template-columns: 20px 24px minmax(140px, 1.3fr) 1fr 96px 44px 1.4fr;
+  grid-template-columns: 20px 24px minmax(140px, 1.3fr) minmax(120px, 1fr) 96px 44px 1.4fr;
 }
 
 .stale-when {
@@ -3323,6 +3329,7 @@ body {
 
 .status-muted {
   color: var(--muted);
+  font-size: 11px;
 }
 
 /* Pill badges. Buttons and spans share the look; buttons add a pointer + hover. */
