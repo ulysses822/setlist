@@ -467,7 +467,9 @@ function App() {
               className="btn ghost"
               onClick={openDataDir}
               disabled={dataDir.trim() === ""}
-              title="Show in File Explorer"
+              title={
+                dataDir.trim() === "" ? "Choose a data folder first" : "Show in File Explorer"
+              }
             >
               Open
             </button>
@@ -501,7 +503,13 @@ function App() {
             className="btn"
             onClick={connect}
             disabled={busy !== null || blocked || clientId.trim() === ""}
-            title={blocked ? RATE_LIMITED : undefined}
+            title={
+              blocked
+                ? RATE_LIMITED
+                : clientId.trim() === ""
+                ? "Enter your Client ID above first"
+                : undefined
+            }
           >
             {busy === "login" ? "Waiting for Spotify…" : "Connect Spotify"}
           </button>
@@ -519,7 +527,9 @@ function App() {
             className="btn ghost"
             onClick={listRemote}
             disabled={busy !== null || pullingId !== null || blocked || !connected}
-            title={blocked ? RATE_LIMITED : undefined}
+            title={
+              blocked ? RATE_LIMITED : !connected ? "Connect Spotify first" : undefined
+            }
           >
             {busy === "list" ? "Listing…" : "List my playlists"}
           </button>
@@ -527,7 +537,9 @@ function App() {
             className="btn"
             onClick={pull}
             disabled={busy !== null || pullingId !== null || blocked || !connected}
-            title={blocked ? RATE_LIMITED : undefined}
+            title={
+              blocked ? RATE_LIMITED : !connected ? "Connect Spotify first" : undefined
+            }
           >
             {busy === "pull" ? "Refreshing all…" : "Refresh all"}
           </button>
@@ -582,7 +594,9 @@ function App() {
           className="btn ghost"
           onClick={runProbe}
           disabled={busy !== null || blocked || !connected}
-          title={blocked ? RATE_LIMITED : undefined}
+          title={
+            blocked ? RATE_LIMITED : !connected ? "Connect Spotify first" : undefined
+          }
         >
           {busy === "probe" ? "Testing…" : "Test write access"}
         </button>
@@ -626,6 +640,13 @@ function App() {
             className="btn ghost small"
             onClick={scaffoldLogger}
             disabled={busy !== null || dataDir.trim() === "" || loggerNoRemote}
+            title={
+              dataDir.trim() === ""
+                ? "Choose a data folder first"
+                : loggerNoRemote
+                ? "Your data folder needs a GitHub remote"
+                : undefined
+            }
           >
             {busy === "scaffold" ? "Writing…" : "Install logger"}
           </button>
@@ -638,6 +659,7 @@ function App() {
             className="btn ghost small"
             onClick={() => copyText("Client ID", clientId.trim())}
             disabled={clientId.trim() === ""}
+            title={clientId.trim() === "" ? "Enter your Client ID above first" : undefined}
           >
             Copy value
           </button>
@@ -734,7 +756,11 @@ function App() {
               onClick={() =>
                 openExternal(`https://github.com/${repoSlug}/settings/secrets/actions`)
               }
-              title="Repository → Settings → Secrets and variables → Actions"
+              title={
+                repoSlug.includes("/")
+                  ? "Repository → Settings → Secrets and variables → Actions"
+                  : "Enter your data repository below first"
+              }
             >
               Secrets page
             </button>
@@ -742,7 +768,11 @@ function App() {
               className="btn ghost"
               disabled={!repoSlug.includes("/")}
               onClick={() => openExternal(`https://github.com/${repoSlug}/actions`)}
-              title="Run or inspect the logger workflow"
+              title={
+                repoSlug.includes("/")
+                  ? "Run or inspect the logger workflow"
+                  : "Enter your data repository below first"
+              }
             >
               Workflow runs
             </button>

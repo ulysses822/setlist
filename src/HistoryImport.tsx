@@ -178,6 +178,13 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           className="btn ghost small"
           onClick={() => run(false)}
           disabled={busy !== null || dir.trim() === "" || dataDir.trim() === ""}
+          title={
+            dataDir.trim() === ""
+              ? "Choose your data folder in Settings first"
+              : dir.trim() === ""
+              ? "Choose the export folder first"
+              : undefined
+          }
         >
           {busy === "check" ? "Reading…" : "Check"}
         </button>
@@ -275,6 +282,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                 className="btn ghost small"
                 onClick={() => run(true)}
                 disabled={busy !== null || !checked}
+                title={checked ? undefined : "Check the export first"}
               >
                 {busy === "apply" ? "Merging…" : `Merge ${report.new_plays.toLocaleString()}`}
               </button>
@@ -316,6 +324,9 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           className="btn ghost small"
           onClick={fillCodes}
           disabled={busy !== null || dataDir.trim() === ""}
+          title={
+            dataDir.trim() === "" ? "Choose your data folder in Settings first" : undefined
+          }
         >
           {busy === "codes" ? "Asking Spotify…" : "Fill in details"}
         </button>
