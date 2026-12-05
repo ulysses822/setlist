@@ -3,6 +3,7 @@
 // edit). Owns its filter/sort state; the library walk is memoized so it doesn't rerun on
 // unrelated re-renders.
 
+import PlaylistChips from "./PlaylistChips";
 import RowPlayButton from "./RowPlayButton";
 import { useMemo, useState } from "react";
 import type { NamedPlaylist, TrackEntry } from "./api";
@@ -141,18 +142,11 @@ export default function AllSongsView({
                   {unavailable && <span className="unavail-tag">unavailable</span>}
                 </span>
                 <span className="lib-artists">{track.artists.join(", ")}</span>
-                <span className="lib-in">
-                  {playlists.map((p) => (
-                    <button
-                      key={p.file}
-                      className="lib-chip"
-                      onClick={() => onOpenTrack(p.file, track.id)}
-                      title={`Open "${p.name}"`}
-                    >
-                      {p.name}
-                    </button>
-                  ))}
-                </span>
+                <PlaylistChips
+                  playlists={playlists}
+                  onOpen={(file) => onOpenTrack(file, track.id)}
+                  titleFor={(name) => `Open "${name}"`}
+                />
                 <span className="lib-dur">{fmtDuration(track.duration_ms)}</span>
               </li>
             );

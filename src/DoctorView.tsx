@@ -41,8 +41,8 @@ export default function DoctorView({
         <div>
           <h2>Cleanup</h2>
           <p className="hint">
-            Duplicate and unavailable tracks across your library. Fixes are staged, so you
-            review them before sending.
+            Duplicate and unavailable tracks across your library. Fixes are staged for
+            review.
           </p>
         </div>
         <button className="btn ghost" onClick={onClose}>

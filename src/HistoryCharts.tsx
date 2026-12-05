@@ -231,7 +231,7 @@ export default function HistoryCharts({ days, sel, onSelect }: Props) {
   if (days.length === 0) {
     return (
       <p className="hint pad">
-        Nothing to chart. No play in the log has a timestamp these charts can read.
+        Nothing to chart. No play in the log has a readable timestamp.
       </p>
     );
   }

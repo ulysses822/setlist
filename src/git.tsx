@@ -238,7 +238,7 @@ export function GitPanel() {
                 />
                 {!identityOk && (
                   <p className="hint">
-                    Git needs an identity before it can commit. In your data repo run{" "}
+                    Git needs an identity to commit. In your data repo run{" "}
                     <code>git config user.name "Your Name"</code> and{" "}
                     <code>git config user.email "you@example.com"</code>.
                   </p>
@@ -255,7 +255,7 @@ export function GitPanel() {
                   ? "No remote. Add one with git remote add origin … to push."
                   : behind > 0 && ahead > 0
                   ? `Diverged: ${behind} commit${behind === 1 ? "" : "s"} on the remote, ` +
-                    `${ahead} of yours. Setlist only fast-forwards, so this one needs ` +
+                    `${ahead} of yours. Setlist only fast-forwards. Run ` +
                     `\`git pull --rebase\` in your data folder.`
                   : behind > 0
                   ? `${behind} commit${behind === 1 ? "" : "s"} to pull`

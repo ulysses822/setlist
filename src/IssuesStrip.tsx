@@ -83,9 +83,7 @@ export default function IssuesStrip({ doctor, blocked }: IssuesStripProps) {
             <div className="issue-group">
               <div className="issue-group-head">
                 <span>Unavailable tracks</span>
-                <span className="hint">
-                  greyed out on Spotify. Find a playable swap
-                </span>
+                <span className="hint">greyed out on Spotify</span>
               </div>
               {lint.unavailable.map(({ track: u, index }) => {
                 const r = replaceState[u.id];
@@ -100,7 +98,7 @@ export default function IssuesStrip({ doctor, blocked }: IssuesStripProps) {
                         className="btn ghost small"
                         disabled={blocked || r === "loading"}
                         onClick={() => void doctor.findReplacement(u)}
-                        title={blocked ? RATE_LIMITED : "Look for a playable stand-in"}
+                        title={blocked ? RATE_LIMITED : "Find a playable replacement"}
                       >
                         {r === "loading"
                           ? "Searching…"
@@ -129,7 +127,7 @@ export default function IssuesStrip({ doctor, blocked }: IssuesStripProps) {
                     )}
                     {r === null && (
                       <div className="replacement">
-                        <span className="hint">No close playable match found.</span>
+                        <span className="hint">No playable match found.</span>
                       </div>
                     )}
                   </div>

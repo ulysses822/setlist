@@ -210,7 +210,7 @@ function App() {
         p.streaming_error
           ? {
               kind: "err",
-              msg: `Connected as ${who}. In-app playback wasn't authorised: ${p.streaming_error}. Click Connect Spotify again to retry.`,
+              msg: `Connected as ${who}. In-app playback wasn't authorised: ${p.streaming_error}. Connect again to retry.`,
             }
           : { kind: "ok", msg: `Connected as ${who}` }
       );
@@ -346,7 +346,7 @@ function App() {
       setHistoryToken(token);
       setStatus({
         kind: "ok",
-        msg: "Token generated. Copy it into the SPOTIFY_REFRESH_TOKEN secret on GitHub.",
+        msg: "Token generated. Copy it into SPOTIFY_REFRESH_TOKEN on GitHub.",
       });
     } catch (e) {
       setStatus({ kind: "err", msg: String(e) });
@@ -396,8 +396,8 @@ function App() {
       );
       setStatus(
         writeOk
-          ? { kind: "ok", msg: "A write succeeded. See the steps below." }
-          : { kind: "err", msg: "Every write was refused. See the steps below." }
+          ? { kind: "ok", msg: "A write succeeded." }
+          : { kind: "err", msg: "Every write was refused." }
       );
     } catch (e) {
       setStatus({ kind: "err", msg: String(e) });
@@ -467,7 +467,9 @@ function App() {
               className="btn ghost"
               onClick={openDataDir}
               disabled={dataDir.trim() === ""}
-              title="Show this folder in your file explorer"
+              title={
+                dataDir.trim() === "" ? "Choose a data folder first" : "Show in File Explorer"
+              }
             >
               Open
             </button>
@@ -501,7 +503,13 @@ function App() {
             className="btn"
             onClick={connect}
             disabled={busy !== null || blocked || clientId.trim() === ""}
-            title={blocked ? RATE_LIMITED : undefined}
+            title={
+              blocked
+                ? RATE_LIMITED
+                : clientId.trim() === ""
+                ? "Enter your Client ID above first"
+                : undefined
+            }
           >
             {busy === "login" ? "Waiting for Spotify…" : "Connect Spotify"}
           </button>
@@ -511,15 +519,17 @@ function App() {
       <section className="card">
         <h2>3 · Your Spotify playlists</h2>
         <p className="hint">
-          Refresh all sends a request per playlist and can hit Spotify&apos;s rate limit on a
-          large library. Refreshing one is a few requests.
+          Refresh all sends one request per playlist. A large library can hit
+          Spotify&apos;s rate limit.
         </p>
         <div className="row">
           <button
             className="btn ghost"
             onClick={listRemote}
             disabled={busy !== null || pullingId !== null || blocked || !connected}
-            title={blocked ? RATE_LIMITED : undefined}
+            title={
+              blocked ? RATE_LIMITED : !connected ? "Connect Spotify first" : undefined
+            }
           >
             {busy === "list" ? "Listing…" : "List my playlists"}
           </button>
@@ -527,7 +537,9 @@ function App() {
             className="btn"
             onClick={pull}
             disabled={busy !== null || pullingId !== null || blocked || !connected}
-            title={blocked ? RATE_LIMITED : undefined}
+            title={
+              blocked ? RATE_LIMITED : !connected ? "Connect Spotify first" : undefined
+            }
           >
             {busy === "pull" ? "Refreshing all…" : "Refresh all"}
           </button>
@@ -575,14 +587,16 @@ function App() {
       <section className="card">
         <h2>4 · Write-access check</h2>
         <p className="hint">
-          Lists your granted scopes, adds and removes one track on a playlist you own, then
-          tries creating a throwaway playlist. Nothing is left behind.
+          Adds and removes a track on a playlist you own, then creates and deletes a test
+          playlist. Nothing is left behind.
         </p>
         <button
           className="btn ghost"
           onClick={runProbe}
           disabled={busy !== null || blocked || !connected}
-          title={blocked ? RATE_LIMITED : undefined}
+          title={
+            blocked ? RATE_LIMITED : !connected ? "Connect Spotify first" : undefined
+          }
         >
           {busy === "probe" ? "Testing…" : "Test write access"}
         </button>
@@ -603,20 +617,17 @@ function App() {
       <section className="card">
         <h2>5 · Listening-history logger</h2>
         <p className="hint">
-          A workflow in your <strong>data repo</strong> logs your recently played tracks to{" "}
-          <code>history/plays.jsonl</code> every 30 minutes, with this app open or closed.
+          A workflow in your <strong>data repo</strong> logs recently played tracks to{" "}
+          <code>history/plays.jsonl</code>, whether or not Setlist is open.
         </p>
 
         <div className="secret-step">
           <code className="secret-name">Install into data repo</code>
           <span className="secret-help">
             Writes <code>.github/workflows/poll-plays.yml</code> and{" "}
-            <code>scripts/poll-plays.mjs</code> to your data folder. Commit and push them,
-            then add the three secrets below. The repo needs Actions enabled.{" "}
-            <strong>
-              Run this again after a Setlist update. The copy that runs is the one in your
-              data repo.
-            </strong>
+            <code>scripts/poll-plays.mjs</code> to your data folder. Commit and push, then
+            add the three secrets below. Needs Actions enabled.{" "}
+            <strong>Run this again after a Setlist update.</strong>
             {loggerNoRemote && (
               <strong className="secret-warn">
                 {" "}
@@ -629,6 +640,13 @@ function App() {
             className="btn ghost small"
             onClick={scaffoldLogger}
             disabled={busy !== null || dataDir.trim() === "" || loggerNoRemote}
+            title={
+              dataDir.trim() === ""
+                ? "Choose a data folder first"
+                : loggerNoRemote
+                ? "Your data folder needs a GitHub remote"
+                : undefined
+            }
           >
             {busy === "scaffold" ? "Writing…" : "Install logger"}
           </button>
@@ -636,11 +654,12 @@ function App() {
 
         <div className="secret-step">
           <code className="secret-name">SPOTIFY_CLIENT_ID</code>
-          <span className="secret-help">Your Client ID from Settings above.</span>
+          <span className="secret-help">From Settings above.</span>
           <button
             className="btn ghost small"
             onClick={() => copyText("Client ID", clientId.trim())}
             disabled={clientId.trim() === ""}
+            title={clientId.trim() === "" ? "Enter your Client ID above first" : undefined}
           >
             Copy value
           </button>
@@ -660,7 +679,7 @@ function App() {
         </div>
 
         <div className="field">
-          <span>Client secret. Never saved to disk, and cleared once used.</span>
+          <span>Client secret. Never saved to disk.</span>
           <input
             className="mono"
             name="client-secret"
@@ -678,8 +697,7 @@ function App() {
         <div className="secret-step">
           <code className="secret-name">SPOTIFY_REFRESH_TOKEN</code>
           <span className="secret-help">
-            A separate token carrying only the recently-played scope. It doesn&apos;t rotate,
-            so the secret stays valid. Needs the client secret above.
+            Carries only the recently-played scope. Needs the client secret above.
           </span>
           <button
             className="btn ghost small"
@@ -693,7 +711,7 @@ function App() {
 
         {historyToken && (
           <div className="field">
-            <span>Generated token. Shown only here, never saved.</span>
+            <span>Generated token. Shown once, never saved.</span>
             <div className="dir-row">
               <input
                 className="mono"
@@ -738,7 +756,11 @@ function App() {
               onClick={() =>
                 openExternal(`https://github.com/${repoSlug}/settings/secrets/actions`)
               }
-              title="Repository → Settings → Secrets and variables → Actions"
+              title={
+                repoSlug.includes("/")
+                  ? "Repository → Settings → Secrets and variables → Actions"
+                  : "Enter your data repository below first"
+              }
             >
               Secrets page
             </button>
@@ -746,14 +768,18 @@ function App() {
               className="btn ghost"
               disabled={!repoSlug.includes("/")}
               onClick={() => openExternal(`https://github.com/${repoSlug}/actions`)}
-              title="Run or inspect the logger workflow"
+              title={
+                repoSlug.includes("/")
+                  ? "Run or inspect the logger workflow"
+                  : "Enter your data repository below first"
+              }
             >
               Workflow runs
             </button>
           </div>
           <p className="hint">
-            Add all three secrets on the secrets page, then run the Poll recently played
-            workflow to check it works.
+            Add all three secrets, then run the Poll recently played workflow to check
+            it works.
           </p>
         </div>
       </section>

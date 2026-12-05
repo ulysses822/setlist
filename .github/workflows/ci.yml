@@ -2,9 +2,15 @@ name: CI
 
 # Builds the frontend and runs the Rust test suite and linter on every push and pull request.
 #
-# Deliberately NOT path-filtered, unlike audit.yml: that workflow's verdict depends only on the
-# lockfiles and the advisory database, so a source-only commit cannot change it. This one is the
-# opposite — any source change can break it, which is the whole point.
+# The frontend and version jobs are deliberately NOT path-filtered, unlike audit.yml: that
+# workflow's verdict depends only on the lockfiles and the advisory database, so a source-only
+# commit cannot change it. These are the opposite — any source change can break them.
+#
+# The Rust job is scoped, because a change to `src/` genuinely cannot reach it: debug builds
+# serve the frontend from devUrl and embed nothing from it. It is the job's *steps* that are
+# skipped rather than the job, so it always reports a conclusion and can stay a required check.
+# Measured before this: the Rust job was 5-16 minutes and the other two were under 30 seconds,
+# so a frontend-only push was paying the whole bill for a verdict it could not change.
 on:
   push:
     branches: [main]
@@ -74,12 +80,52 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          # Needed to diff against the base commit below. The repo is small, so the extra
+          # seconds here buy back minutes whenever the answer is "nothing Rust changed".
+          fetch-depth: 0
+
+      # Which paths can reach this crate. Wider than src-tauri/ looks, because lib.rs
+      # `include_str!`s both logger templates and auth.rs's test reads nsis/hooks.nsh — a
+      # filter of src-tauri/ alone would skip the job that compiles those files in.
+      - name: Does this change reach the Rust crate?
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          paths='^(src-tauri/|templates/|nsis/|\.github/workflows/ci\.yml$)'
+          base='${{ github.event.pull_request.base.sha || github.event.before }}'
+          # A hand dispatch, a new branch (all-zero before) or a base we cannot resolve all
+          # mean we do not know what changed, so check everything.
+          if [ '${{ github.event_name }}' = workflow_dispatch ] \
+            || [ -z "$base" ] \
+            || [ "$base" = 0000000000000000000000000000000000000000 ] \
+            || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo 'No usable base commit, so checking everything.'
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$base...HEAD")
+          echo "$changed"
+          if printf '%s\n' "$changed" | grep -qE "$paths"; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Nothing under src-tauri/, templates/ or nsis/ changed. Skipping the build.'
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          fi
 
       # A cold Tauri dependency tree is several minutes of Windows compile time — the difference
       # between a check people wait for and one they learn to ignore. Keyed on the lockfile; the
       # restore-key lets an unrelated dependency bump reuse most of the previous run's work.
       # Dropping this step costs only time, never correctness.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      #
+      # Restore and save are split on purpose. Saving is the expensive half: `src-tauri/target`
+      # is tens of thousands of files, and measured over six runs the upload took 7-12 minutes
+      # whenever the exact key missed, against 3 minutes to restore and 90 seconds to actually
+      # run fmt, clippy and the suite. Only main pays it, and every branch reads what main left.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.scope.outputs.run == 'true'
+        id: cargo-cache
         with:
           path: |
             ~/.cargo/registry
@@ -95,16 +141,36 @@ jobs:
       # Runs before clippy because it's the cheapest failure to fix and the noisiest to
       # leave: without a gate, every contributor's format-on-save lands as unrelated diff.
       - name: Formatting
+        if: steps.scope.outputs.run == 'true'
         run: cargo fmt --check
         working-directory: src-tauri
 
       - name: Clippy
+        if: steps.scope.outputs.run == 'true'
         run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
 
       - name: Tests
+        if: steps.scope.outputs.run == 'true'
         run: cargo test
         working-directory: src-tauri
+
+      # Only on main, and only when the restore missed its exact key — saving over a key that
+      # already holds it is both an error and the 12 minutes this split exists to avoid. Runs
+      # even when a step above failed, so a red main still leaves its dependency build behind
+      # for the next branch to read.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: >-
+          !cancelled()
+          && steps.scope.outputs.run == 'true'
+          && github.ref == 'refs/heads/main'
+          && steps.cargo-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
 
   versions:
     # The version lives in five places, and until this job existed only three of them were

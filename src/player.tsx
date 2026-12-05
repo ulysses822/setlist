@@ -363,7 +363,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (errorRef.current) return;
     const connected = await api.authStatus().catch(() => false);
     if (!connected) {
-      setError("Not connected to Spotify. Connect your account from the Setup tab to play here.");
+      setError("Not connected to Spotify. Connect from the Setup tab.");
     } else if (tokenFailureRef.current) {
       setError(tokenFailureRef.current);
     } else {
@@ -779,7 +779,7 @@ export function PlaybackBar() {
                     <div className="pb-devpop-title">Play on</div>
                     {devices.length === 0 ? (
                       <div className="pb-dev-empty">
-                        No devices found. Open Spotify on a device to make it appear.
+                        No devices found. Open Spotify on a device.
                       </div>
                     ) : (
                       devices.map((d) => (

@@ -338,6 +338,16 @@ untested.
   data repo while "Pull playlists" in Setup meant Spotify. This is a UI-text rule only: the
   IPC commands are still `pull_playlist` / `push_playlist`, so `api.ts` stays a literal mirror
   of `lib.rs`.
+- **UI text is not comment register, and that is the mistake to expect here.** A comment is
+  read by someone studying the code; a label by someone who has already clicked and wants to
+  finish. So help text is one sentence, and a second only for a format, a constraint, or
+  something that cannot be undone. The reasoning goes in the comment above the component, or in
+  a `<details>` the reader opens deliberately. Never in the label.
+  Empty states name the action rather than the absence: "Add playlists from Setup first", not
+  "No playlists yet — add some from Setup". No exclamation marks, no emoji, and an em-dash
+  aside is a second sentence. 0.4.0 rewrote every screen for this, after a five-sentence help
+  label shipped on the step added in the same release. The pull is from the bullet below, which
+  is right about comments and says nothing about what the user reads.
 - Comments explain **why**, not what. If a line looks odd, the odd part is what the comment is
   for. The codebase is heavily commented in this style; match it.
 - Add a test with a behaviour change. Tests read as sentences in both languages

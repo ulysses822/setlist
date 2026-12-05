@@ -82,8 +82,7 @@ export function CreatePlaylistModal({
           />
         </label>
         <p className="hint">
-          Creates an empty playlist here. It reaches Spotify as a private playlist the first
-          time you send.
+          Local until you send. It reaches Spotify as a private playlist.
         </p>
         <div className="modal-actions">
           <button className="btn" onClick={() => onCreate(name, desc)} disabled={!canCreate}>
@@ -122,8 +121,8 @@ export function MergePlaylistModal({
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>Merge a playlist in</h3>
         <p className="hint">
-          Its songs are appended here, skipping any this playlist already has. The playlist
-          you pick is unchanged. Nothing reaches Spotify until you send.
+          Its songs are appended here, skipping any you already have. The playlist you pick
+          is unchanged.
         </p>
         <input
           className="filter"
@@ -243,8 +242,7 @@ export function ConflictModal({
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>Spotify changed since your last sync</h3>
         <p className="hint">
-          Sending your version as-is would drop changes made on Spotify. Choose how to
-          resolve:
+          Sending as-is would drop changes made on Spotify.
         </p>
         {conflict.remote_added.length > 0 && (
           <div className="conflict-group">

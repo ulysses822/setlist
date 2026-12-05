@@ -355,8 +355,8 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
     if (
       (isDirty(session) || session.hasStaged) &&
       !(await confirm(
-        "Pull Spotify's version? This discards your local edits.",
-        "Pull & discard"
+        "Refresh from Spotify? This discards your local edits.",
+        "Refresh & discard"
       ))
     )
       return;
@@ -372,7 +372,7 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
       dropUndoHistory();
       host.onTracksLoaded(mirror.tracks);
       setSync(null);
-      onStatus({ kind: "ok", msg: "Pulled Spotify's current version" });
+      onStatus({ kind: "ok", msg: "Refreshed from Spotify" });
       onLibraryChanged();
     } catch (e) {
       onStatus({ kind: "err", msg: String(e) });
@@ -519,11 +519,9 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
         return;
       }
       if (res.status === "conflict" && res.conflict) {
+        // No status line with it: the dialog's own heading says this, and `onStatus(null)`
+        // above has already cleared whatever was there.
         setConflict(res.conflict);
-        onStatus({
-          kind: "err",
-          msg: "Spotify changed since your last sync. Choose how to resolve.",
-        });
         return;
       }
       if (res.playlist) {
@@ -566,7 +564,10 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
     busy,
     sync,
     conflict,
-    dismissConflict: () => setConflict(null),
+    dismissConflict: () => {
+      setConflict(null);
+      onStatus({ kind: "warn", msg: "Not sent. Spotify changed since your last sync." });
+    },
     dismissSync: () => setSync(null),
     closeDeleted: () => {
       setSession(null);

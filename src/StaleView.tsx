@@ -2,6 +2,7 @@
 // played it, so you can find tracks worth pruning. Curation aid, not a stats dashboard —
 // the signal is "last played" / "never played", honest about the logging window.
 
+import PlaylistChips from "./PlaylistChips";
 import RowPlayButton from "./RowPlayButton";
 import { useEffect, useMemo, useState } from "react";
 import type { HistoryReport, NamedPlaylist, PlayStat, TrackEntry } from "./api";
@@ -187,7 +188,6 @@ export default function StaleView({
       {noLog ? (
         <p className="hint pad">
           No listening history yet. Set up the logger in <strong>Setup</strong>, step 5.
-          Your least-played tracks show up here once it has recorded some plays.
         </p>
       ) : (
         <>
@@ -314,18 +314,11 @@ export default function StaleView({
                     <span className="stale-count" title={`${count} play${count === 1 ? "" : "s"}`}>
                       {count}×
                     </span>
-                    <span className="lib-in">
-                      {playlists.map((p) => (
-                        <button
-                          key={p.file}
-                          className="lib-chip"
-                          onClick={() => onOpenTrack(p.file, track.id)}
-                          title={`Open "${p.name}" to remove it`}
-                        >
-                          {p.name}
-                        </button>
-                      ))}
-                    </span>
+                    <PlaylistChips
+                      playlists={playlists}
+                      onOpen={(file) => onOpenTrack(file, track.id)}
+                      titleFor={(name) => `Open "${name}" to remove it`}
+                    />
                   </li>
                 );
               })}
