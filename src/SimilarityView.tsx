@@ -224,7 +224,7 @@ export default function SimilarityView({
               : placed && basis
               ? `Captures ${Math.round(basis.varExplained * 100)}% of the variation across ${
                   placed.length
-                } playlists. Closer means more similar. Axes stay fixed until you recalculate.`
+                } playlists. Closer means more similar.`
               : "A 2D map of how your playlists' audio profiles relate."}
           </p>
         </div>
@@ -287,8 +287,8 @@ export default function SimilarityView({
         <p className="hint pad">
           {entries.length === 0
             ? "Add playlists from Setup first."
-            : `Needs 3 playlists with ${PCA_MIN_ANALYZED}+ analysed tracks to draw a map. ` +
-              "Open a few playlists so their audio features are fetched, then come back."}
+            : `Needs 3 playlists with ${PCA_MIN_ANALYZED}+ analysed tracks. ` +
+              "Open a few playlists to fetch their features, then come back."}
         </p>
       ) : (
         <>

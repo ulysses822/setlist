@@ -27,7 +27,7 @@ import { api } from "./api";
  * lasts. One real cooldown was just under 24 hours.
  */
 export const RATE_LIMITED =
-  "Paused until Spotify's rate limit clears. See the countdown in the top bar. Asking again now would extend it.";
+  "Paused until Spotify's rate limit clears. Countdown in the top bar.";
 
 interface RateLimitApi {
   blocked: boolean;

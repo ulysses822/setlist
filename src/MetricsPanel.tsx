@@ -181,8 +181,7 @@ export default function MetricsPanel({
     }
     return (
       <p className="hint pad">
-        No audio features for these tracks. Setlist gets them from ReccoBeats, which
-        doesn't cover everything. It checks again in about a week.
+        No audio features for these tracks. Setlist checks again in about a week.
       </p>
     );
   }

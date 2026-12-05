@@ -223,8 +223,7 @@ export default function HistoryView() {
       {summary && !summary.has_file && (
         <section className="card">
           <p className="hint">
-            No log yet. Set up the logger in <strong>Setup</strong>, step 5, then come back
-            once it has run.
+            No log yet. Set up the logger in <strong>Setup</strong>, step 5.
           </p>
         </section>
       )}

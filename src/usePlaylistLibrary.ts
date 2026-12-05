@@ -162,7 +162,7 @@ export function usePlaylistLibrary(opts: PlaylistLibraryOptions): PlaylistLibrar
     if (n === 0) return;
     if (
       !(await confirm(
-        `Unfollow ${n} archived playlist(s) from Spotify?\n\nThey'll be removed from your Spotify library but kept in Setlist. You stay the owner, so editing/playback still work, and you can re-add them later.`,
+        `Unfollow ${n} archived playlist${n === 1 ? "" : "s"} from Spotify?\n\nThey stay in Setlist and you stay the owner. You can re-add them later.`,
         "Unfollow"
       ))
     )
@@ -177,7 +177,7 @@ export function usePlaylistLibrary(opts: PlaylistLibraryOptions): PlaylistLibrar
           }`,
         });
       } else {
-        onStatus({ kind: "ok", msg: `Unfollowed ${r.done} playlist(s) from Spotify` });
+        onStatus({ kind: "ok", msg: `Unfollowed ${r.done} playlist${r.done === 1 ? "" : "s"} from Spotify` });
       }
     } catch (e) {
       fail(e);

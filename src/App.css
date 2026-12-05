@@ -201,12 +201,6 @@ body {
   color: transparent;
 }
 
-.tagline {
-  color: var(--muted);
-  font-size: 16px;
-  margin-top: 6px;
-}
-
 /* Quiet by design: wanted when you're reporting a problem or checking an update landed,
    and ignorable the rest of the time. Tabular figures so it doesn't jiggle between
    versions of different digit widths. */

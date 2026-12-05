@@ -145,17 +145,13 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
     <section className="card">
       <h2>6 · Backfill history from Spotify</h2>
       <p className="hint">
-        Your logger misses plays on busy days. Spotify&apos;s export has all of them, back to
-        the day you created the account.
-      </p>
-      <p className="hint">
         Request <strong>Extended streaming history</strong> in your Spotify privacy settings.
         Untick <em>Account data</em>, or you only get one year. Unzip what they email you, then
         point this at the folder.
       </p>
 
       <div className="field">
-        <span>Unzipped export folder. The one holding the Streaming_History_Audio files.</span>
+        <span>Unzipped export folder, holding the Streaming_History_Audio files.</span>
         <div className="dir-row">
           <input
             className="mono"
@@ -212,15 +208,15 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
             </li>
             {report.new_inside_covered_range > 0 && !suspect && (
               <li className="hint">
-                {report.new_inside_covered_range.toLocaleString()} fall inside dates your log
-                already covers. These are the gaps between logger runs, not copies.
+                {report.new_inside_covered_range.toLocaleString()} fall inside dates your
+                log covers. Gaps between logger runs, not copies.
               </li>
             )}
             {thresholdTooHigh && (
               <li className="secret-warn">
                 The 30-second cut-off looks wrong for your account. Your log holds short
-                streams at nearly the rate it holds full plays. By length, how many your log
-                has against how many it missed:
+                streams at nearly the rate it holds full plays. By length, logged against
+                missed:
                 <br />
                 {report.short_logged_by_5s.map((logged, i) => {
                   const missed = report.short_unlogged_in_span_by_5s[i] ?? 0;
@@ -232,8 +228,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                   );
                 })}
                 <br />
-                Please open an issue with these numbers. Re-importing later costs nothing:
-                plays already in your log are skipped.
+                Open an issue with these numbers.
               </li>
             )}
             {!thresholdTooHigh && report.short_already_logged > 0 && (
@@ -248,7 +243,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
                 None of these matched a logged play exactly, though{" "}
                 {report.new_inside_covered_range.toLocaleString()} fall inside dates your log
                 covers. Merging would duplicate everything the two sources share.{" "}
-                <strong>Don&apos;t merge.</strong> Please open an issue with these numbers.
+                <strong>Don&apos;t merge.</strong> Open an issue with these numbers.
               </li>
             )}
             {timestampsDrift && !noExactMatches && (
@@ -272,7 +267,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
             <div className="secret-step">
               <code className="secret-name">Merge into the log</code>
               <span className="secret-help">
-                Adds these to <code>history/plays.jsonl</code> in date order, skipping the{" "}
+                Adds these to <code>history/plays.jsonl</code>, skipping the{" "}
                 {report.duplicates.toLocaleString()} it already holds. Commit your data repo
                 first. That commit is the undo.
               </span>
@@ -295,10 +290,9 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
       <div className="secret-step">
         <code className="secret-name">Fill in missing track details</code>
         <span className="secret-help">
-          Spotify&apos;s export leaves out the recording code, the track length, and all but
-          one artist name. Without the code, the History tab marks songs you have filed as{" "}
-          <em>not in a playlist</em> and counts some of them twice. Commit your data repo
-          first.
+          Fills in the recording code, track length and artist names Spotify&apos;s export
+          leaves out. Without the code, the History tab marks filed songs as{" "}
+          <em>not in a playlist</em> and counts some twice. Commit your data repo first.
           <details className="more">
             <summary>What it fills in, and how</summary>
             A code names a recording. A track id only names one release of it, so an imported

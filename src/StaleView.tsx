@@ -187,7 +187,6 @@ export default function StaleView({
       {noLog ? (
         <p className="hint pad">
           No listening history yet. Set up the logger in <strong>Setup</strong>, step 5.
-          Your least-played tracks show up here once it has recorded some plays.
         </p>
       ) : (
         <>

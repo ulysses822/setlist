@@ -355,8 +355,8 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
     if (
       (isDirty(session) || session.hasStaged) &&
       !(await confirm(
-        "Pull Spotify's version? This discards your local edits.",
-        "Pull & discard"
+        "Refresh from Spotify? This discards your local edits.",
+        "Refresh & discard"
       ))
     )
       return;
@@ -372,7 +372,7 @@ export function usePlaylistDraft(host: DraftHost): PlaylistDraft {
       dropUndoHistory();
       host.onTracksLoaded(mirror.tracks);
       setSync(null);
-      onStatus({ kind: "ok", msg: "Pulled Spotify's current version" });
+      onStatus({ kind: "ok", msg: "Refreshed from Spotify" });
       onLibraryChanged();
     } catch (e) {
       onStatus({ kind: "err", msg: String(e) });

@@ -1066,7 +1066,7 @@ export default function Library() {
           <button
             className="btn ghost small new-pl-btn"
             onClick={() => setCreateOpen(true)}
-            title="Create a new playlist (local until you send it to Spotify)"
+            title="New playlist. Local until you send it"
           >
             + New playlist
           </button>
@@ -1124,7 +1124,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "songs" ? "active" : ""}`}
             onClick={() => void openSongs()}
-            title="All songs: every song across all your playlists"
+            title="Every song across your playlists"
             aria-label="All songs"
           >
             <IcoSongs />
@@ -1132,7 +1132,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "doctor" ? "active" : ""}`}
             onClick={() => void openDoctor()}
-            title="Cleanup: find duplicate and unavailable tracks"
+            title="Find duplicate and unavailable tracks"
             aria-label="Cleanup"
           >
             <IcoClean />
@@ -1140,7 +1140,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "stale" ? "active" : ""}`}
             onClick={() => void openStale()}
-            title="Stale tracks: tracks you rarely or never play"
+            title="Songs you rarely or never play"
             aria-label="Stale tracks"
           >
             <IcoClock />
@@ -1148,7 +1148,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "status" ? "active" : ""}`}
             onClick={() => void openStatus()}
-            title="Status: unsent edits, drift from Spotify, and lint issues"
+            title="Unsent edits, drift from Spotify, and issues"
             aria-label="Status"
           >
             <IcoStatus />
@@ -1156,7 +1156,7 @@ export default function Library() {
           <button
             className={`tool-btn ${overlay?.kind === "similarity" ? "active" : ""}`}
             onClick={() => void openSimilarity()}
-            title="Similarity map: which playlists have similar audio profiles"
+            title="Which playlists sound alike"
             aria-label="Similarity map"
           >
             <IcoMap />
@@ -1250,7 +1250,7 @@ export default function Library() {
                   className="btn ghost"
                   onClick={undo}
                   disabled={busyWriting || !canUndo}
-                  title="Undo the last edit (Ctrl+Z). One change at a time"
+                  title="Undo the last edit (Ctrl+Z)"
                 >
                   Undo
                 </button>
@@ -1461,7 +1461,7 @@ export default function Library() {
                 <button
                   className={`diff-toggle ${showDiff ? "active" : ""}`}
                   onClick={() => setShowDiff((v) => !v)}
-                  title="Show planned changes inline before sending"
+                  title="Show planned changes before sending"
                 >
                   {showDiff ? "Showing changes" : "Show changes"}
                 </button>
@@ -1547,14 +1547,14 @@ export default function Library() {
 
             {sortKey !== "index" && !inDiff && (
               <p className="sort-note hint">
-                Sorted by {sortKey}. Display only. The saved order is unchanged.
+                Sorted by {sortKey}. Display only.
                 <button
                   className="link"
                   onClick={applySortOrder}
                   disabled={!canApplySort}
                   title={
                     canApplySort
-                      ? "Reorder the playlist to match this view. Staged, so you review and send it"
+                      ? "Reorder the playlist to match this view. Staged for review"
                       : "Waiting for the remaining audio features"
                   }
                 >
