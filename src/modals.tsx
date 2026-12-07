@@ -62,6 +62,7 @@ export function CreatePlaylistModal({
           <span>Name</span>
           <input
             name="new-playlist-name"
+            autoComplete="off"
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
@@ -76,6 +77,7 @@ export function CreatePlaylistModal({
           <span>Description (optional)</span>
           <input
             name="new-playlist-description"
+            autoComplete="off"
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
             placeholder=""
@@ -127,6 +129,7 @@ export function MergePlaylistModal({
         <input
           className="filter"
           name="merge-filter"
+          autoComplete="off"
           aria-label="Filter playlists"
           placeholder="Filter playlists…"
           value={filter}
@@ -202,6 +205,7 @@ export function DeletePlaylistModal({
         <input
           className="filter"
           name="delete-confirm-name"
+          autoComplete="off"
           aria-label="Type the playlist name to confirm deletion"
           value={input}
           onChange={(e) => setInput(e.target.value)}

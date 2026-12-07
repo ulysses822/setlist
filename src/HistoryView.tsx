@@ -266,6 +266,7 @@ export default function HistoryView() {
                 <input
                   className="filter"
                   name="history-filter"
+                  autoComplete="off"
                   aria-label="Filter by title or artist"
                   placeholder="Filter by title or artist…"
                   value={filter}
