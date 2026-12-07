@@ -1850,6 +1850,12 @@ body {
   opacity: 0.45;
 }
 
+/* While the pane is moving, the rows stop taking the cursor: see onListScroll in Library
+   for the measurement. Only the rows, so the pane underneath still takes the wheel. */
+.editor.scrolling .track {
+  pointer-events: none;
+}
+
 .track:hover {
   background: var(--hover);
   box-shadow: inset 0 0 0 1px var(--hover-ring);
