@@ -179,8 +179,12 @@ body {
   background: transparent;
 }
 
+/* Wider than a form column would normally want, because the window's own floor is 880: at
+   720 the tab showed margins either side even at the narrowest the window can be, which
+   reads as the page failing to fill its frame rather than as a deliberate column. 960 fills
+   the floor outright and still leaves the tab narrower than History's full width. */
 .app {
-  max-width: 720px;
+  max-width: 960px;
   margin: 0 auto;
   padding: 56px 24px 80px;
 }
@@ -219,8 +223,8 @@ body {
   user-select: text;
 }
 
-/* The log is a long list rather than a short form, so this tab gets the full width the
-   Setup column deliberately doesn't. */
+/* The log is a long list rather than a short form, so this tab gets the whole window where
+   Setup still stops short of it. */
 .history-app {
   max-width: 1100px;
 }
