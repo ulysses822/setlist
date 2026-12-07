@@ -54,10 +54,25 @@ pub struct PushOutcome {
     pub message: String,
 }
 
+/// What a pull did. Three outcomes, not two: "nothing to take" and "refused" both leave
+/// the repo exactly as it was, but only one of them is something to act on. A bool could
+/// not tell them apart, so the panel painted "you already have everything on the remote"
+/// in the same red as a diverged branch.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PullStatus {
+    /// Commits came in, so the files on disk are not the ones you read before.
+    Pulled,
+    /// Already level with the remote. Nothing happened, and nothing needed to.
+    UpToDate,
+    /// Left alone deliberately: the branches diverged, or the incoming commits touch
+    /// files edited here. Both need a person, neither is a failure.
+    Refused,
+}
+
 #[derive(Serialize)]
 pub struct PullOutcome {
-    /// False when there was nothing to take, or when the branches have diverged.
-    pub pulled: bool,
+    pub status: PullStatus,
     pub message: String,
 }
 
@@ -915,7 +930,7 @@ pub fn pull(dir: &Path) -> Result<PullOutcome, String> {
     let behind = behind_count(dir, &branch, upstream);
     if behind == 0 {
         return Ok(PullOutcome {
-            pulled: false,
+            status: PullStatus::UpToDate,
             message: "Nothing to pull — you already have everything on the remote.".into(),
         });
     }
@@ -923,7 +938,7 @@ pub fn pull(dir: &Path) -> Result<PullOutcome, String> {
     let ahead = ahead_count(dir, &branch, upstream);
     if ahead > 0 {
         return Ok(PullOutcome {
-            pulled: false,
+            status: PullStatus::Refused,
             message: format!(
                 "Can't pull without merging: the remote has {behind} commit{} you don't have \
                  and you have {ahead} it doesn't. Setlist only fast-forwards. Run `git pull \
@@ -936,7 +951,7 @@ pub fn pull(dir: &Path) -> Result<PullOutcome, String> {
     let out = run(dir, &["merge", "--ff-only", "--quiet", "@{u}"])?;
     if out.status.success() {
         return Ok(PullOutcome {
-            pulled: true,
+            status: PullStatus::Pulled,
             message: format!(
                 "Pulled {behind} commit{}.",
                 if behind == 1 { "" } else { "s" }
@@ -951,7 +966,7 @@ pub fn pull(dir: &Path) -> Result<PullOutcome, String> {
     let lower = stderr.to_lowercase();
     if lower.contains("local changes") || lower.contains("would be overwritten") {
         return Ok(PullOutcome {
-            pulled: false,
+            status: PullStatus::Refused,
             message: format!(
                 "Can't pull yet — the incoming commits change files you've edited here. \
                  Commit your changes first, then pull.\n\n{}",
@@ -1862,7 +1877,7 @@ mod tests {
         git(&logger, &["push", "-q", "origin", "main"]);
 
         let out = pull(&work).unwrap();
-        assert!(out.pulled, "got: {}", out.message);
+        assert_eq!(out.status, PullStatus::Pulled, "got: {}", out.message);
         assert!(
             work.join("history/plays.jsonl").exists(),
             "the logger's file is now here"
@@ -1884,7 +1899,7 @@ mod tests {
         let (remote, work, logger) = remote_with_logger("pullnoop");
 
         let out = pull(&work).unwrap();
-        assert!(!out.pulled);
+        assert_eq!(out.status, PullStatus::UpToDate);
         assert!(
             out.message.to_lowercase().contains("nothing to pull"),
             "got: {}",
@@ -1917,7 +1932,7 @@ mod tests {
         let before = run_ok(&work, &["rev-parse", "HEAD"]).unwrap();
 
         let out = pull(&work).unwrap();
-        assert!(!out.pulled, "must not merge");
+        assert_eq!(out.status, PullStatus::Refused, "must not merge");
         assert!(
             out.message.to_lowercase().contains("merging"),
             "got: {}",
