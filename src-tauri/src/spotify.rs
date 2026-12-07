@@ -251,10 +251,20 @@ fn rate_limit_msg(secs: u64) -> String {
 /// gateway saying it had no backend to route to. Printing that at a user tells them nothing
 /// about what to do, and every 5xx has the same answer anyway.
 pub(crate) fn plain_failure(status: reqwest::StatusCode, body: &str) -> String {
+    let reason = failure_reason(status, body);
     if status.is_server_error() {
-        return format!(
-            "Spotify's API is having trouble right now (HTTP {status}). Nothing was changed — try again in a few minutes."
-        );
+        return format!("{reason} Nothing was changed — try again in a few minutes.");
+    }
+    reason
+}
+
+/// What went wrong, with no claim about what it left behind.
+///
+/// Split out because that claim is not always true. The batched push cannot make it: a batch
+/// past the first means Spotify already holds part of what was sent, and it says so itself.
+pub(crate) fn failure_reason(status: reqwest::StatusCode, body: &str) -> String {
+    if status.is_server_error() {
+        return format!("Spotify's API is having trouble right now (HTTP {status}).");
     }
     #[derive(Deserialize)]
     struct Envelope {
@@ -1575,6 +1585,24 @@ mod tests {
             "the status is still worth naming: {msg}"
         );
         assert!(msg.contains("try again"), "got: {msg}");
+    }
+
+    /// The split itself. plain_failure ends by saying nothing was changed; failure_reason
+    /// does not, because the batched push has already changed something by the time it can
+    /// fail and makes its own account of how much.
+    #[test]
+    fn only_the_reassuring_half_claims_nothing_was_changed() {
+        let body = r#"{ "error": { "status": 503, "message": "no healthy upstream" } }"#;
+        let reason = failure_reason(reqwest::StatusCode::SERVICE_UNAVAILABLE, body);
+        let full = plain_failure(reqwest::StatusCode::SERVICE_UNAVAILABLE, body);
+
+        assert!(!reason.contains("Nothing was changed"), "got: {reason}");
+        assert!(full.contains("Nothing was changed"), "got: {full}");
+        // The diagnosis is the same sentence either way — one source for it, not two.
+        assert!(
+            full.starts_with(&reason),
+            "{full} should open with {reason}"
+        );
     }
 
     /// The other half: anything that is not a 5xx is about this request, so Spotify's own

@@ -13,8 +13,9 @@ use super::store::{
     PlaylistFile, SyncMeta, TrackEntry,
 };
 use super::{
-    ensure_token, err, get_json, pagination_guard, plain_failure, playlist_url, send_capture,
-    AppState, Paging, PlaylistMeta, PlaylistObj, PlaylistSummary, PlaylistTrackObj, API,
+    ensure_token, err, failure_reason, get_json, pagination_guard, plain_failure, playlist_url,
+    send_capture, AppState, Paging, PlaylistMeta, PlaylistObj, PlaylistSummary, PlaylistTrackObj,
+    API,
 };
 
 pub(crate) async fn fetch_tracks(
@@ -445,14 +446,15 @@ async fn apply_replace(
             )
             .await?;
             if !st.is_success() {
-                // Not plain_failure: its 5xx line ends "Nothing was changed", which is true
-                // where it is used and false here — a batch past the first means Spotify
-                // already holds part of this push. The status alone is the useful half, and
-                // dropping the body still keeps the gateway's operator phrase out of it.
+                // failure_reason, not plain_failure: the latter ends "Nothing was changed",
+                // which is true where it is used and false here — a batch past the first
+                // means Spotify already holds part of this push. This message makes its own,
+                // accurate, account of what landed.
                 return Err(format!(
-                    "Push failed at batch {} of {} (Spotify answered {st}). Spotify currently has only the first {} track(s) of this push; your local edits are intact, push again to finish.",
+                    "Push failed at batch {} of {}. {} Spotify currently has only the first {} track(s) of this push; your local edits are intact, push again to finish.",
                     i + 1,
                     chunks.len(),
+                    failure_reason(st, &body),
                     i * 100,
                 ));
             }
