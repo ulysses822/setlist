@@ -83,6 +83,11 @@ const AUTO_RETRY_CAP_SECS: u64 = 8;
 // so fail safe toward waiting.
 const RETRY_AFTER_FALLBACK_SECS: u64 = 30;
 const MAX_ATTEMPTS: u32 = 3;
+/// How long to wait before asking again after a 5xx; the second retry doubles it. A 5xx is
+/// Spotify's own gateway and the one that was reported cleared inside a few seconds, so with
+/// the two retries MAX_ATTEMPTS allows this rides out about six seconds of it. Past that the
+/// user is told, because a button that sits busy for longer than a slow request looks hung.
+const SERVER_ERROR_BACKOFF: Duration = Duration::from_secs(2);
 
 /// Take a plain-mutex guard, recovering rather than panicking if the lock is poisoned.
 ///
@@ -510,6 +515,14 @@ pub(crate) async fn get_json_opt<T: serde::de::DeserializeOwned>(
             }
             return Err(rate_limit_msg(secs));
         }
+        // Spotify's end, not this request, and the reported one cleared on its own in a
+        // few seconds. Asking again is what the user would do with the error anyway, so do
+        // it for them. Reads only: this request changed nothing, so repeating it cannot
+        // land twice.
+        if status.is_server_error() && attempt + 1 < MAX_ATTEMPTS {
+            tokio::time::sleep(SERVER_ERROR_BACKOFF * (attempt + 1)).await;
+            continue;
+        }
         if status.as_u16() == 404 {
             return Ok(None);
         }
@@ -613,6 +626,14 @@ pub(crate) async fn capture_get_retry(
                 continue;
             }
             return Err(rate_limit_msg(secs));
+        }
+        // Spotify's end, not this request, and the reported one cleared on its own in a
+        // few seconds. Asking again is what the user would do with the error anyway, so do
+        // it for them. Reads only: this request changed nothing, so repeating it cannot
+        // land twice.
+        if status.is_server_error() && attempt + 1 < MAX_ATTEMPTS {
+            tokio::time::sleep(SERVER_ERROR_BACKOFF * (attempt + 1)).await;
+            continue;
         }
         let body = resp.text().await.unwrap_or_default();
         return Ok((status, body));
