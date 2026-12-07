@@ -245,7 +245,7 @@ fn rate_limit_msg(secs: u64) -> String {
 /// whoever runs the service: one real run ended on `no healthy upstream`, which is Spotify's
 /// gateway saying it had no backend to route to. Printing that at a user tells them nothing
 /// about what to do, and every 5xx has the same answer anyway.
-fn plain_failure(status: reqwest::StatusCode, body: &str) -> String {
+pub(crate) fn plain_failure(status: reqwest::StatusCode, body: &str) -> String {
     if status.is_server_error() {
         return format!(
             "Spotify's API is having trouble right now (HTTP {status}). Nothing was changed — try again in a few minutes."
@@ -515,6 +515,13 @@ pub(crate) async fn get_json_opt<T: serde::de::DeserializeOwned>(
         }
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
+            // A 5xx is Spotify's gateway, not this request: the body carries an operator's
+            // phrase and the endpoint is beside the point, because every 5xx has the same
+            // answer. Everything else keeps the endpoint named, which is how a 403 from one
+            // of the endpoints withdrawn in February is told apart from a scope problem.
+            if status.is_server_error() {
+                return Err(plain_failure(status, &body));
+            }
             return Err(format!(
                 "HTTP {status} from {}: {}",
                 endpoint(url),
@@ -843,7 +850,7 @@ pub async fn follow_playlist(
     )
     .await?;
     if !st.is_success() {
-        return Err(format!("Re-follow failed (HTTP {st}): {}", b.trim()));
+        return Err(format!("Re-follow failed. {}", plain_failure(st, &b)));
     }
     Ok(())
 }
@@ -871,8 +878,8 @@ pub async fn delete_playlist(
         .await?;
         if !st.is_success() {
             return Err(format!(
-                "Delete (unfollow) failed (HTTP {st}): {}",
-                b.trim()
+                "Delete (unfollow) failed. {}",
+                plain_failure(st, &b)
             ));
         }
     }
@@ -1530,6 +1537,51 @@ mod tests {
                 "should have rejected {bad:?}"
             );
         }
+    }
+
+    /// The real one, from a run that hit it: Spotify's gateway answering with a phrase
+    /// meant for whoever operates the service. It tells a user nothing, and the answer to
+    /// every 5xx is the same, so none of it should reach them.
+    #[test]
+    fn a_server_error_says_it_is_spotifys_end_and_keeps_the_operators_phrase_out_of_it() {
+        let msg = plain_failure(
+            reqwest::StatusCode::SERVICE_UNAVAILABLE,
+            r#"{ "error": { "status": 503, "message": "no healthy upstream" } }"#,
+        );
+        assert!(!msg.contains("no healthy upstream"), "got: {msg}");
+        assert!(
+            msg.contains("503"),
+            "the status is still worth naming: {msg}"
+        );
+        assert!(msg.contains("try again"), "got: {msg}");
+    }
+
+    /// The other half: anything that is not a 5xx is about this request, so Spotify's own
+    /// sentence is the useful part and is kept.
+    #[test]
+    fn a_client_error_keeps_what_spotify_said_about_it() {
+        let msg = plain_failure(
+            reqwest::StatusCode::FORBIDDEN,
+            r#"{ "error": { "status": 403, "message": "Insufficient client scope" } }"#,
+        );
+        assert!(msg.contains("Insufficient client scope"), "got: {msg}");
+        assert!(msg.contains("403"), "got: {msg}");
+    }
+
+    /// A body that is not the envelope at all — an HTML error page from something in front
+    /// of the API, say — still has to come out as one line rather than panicking or
+    /// swallowing itself.
+    #[test]
+    fn a_body_that_is_not_the_envelope_is_passed_through_as_it_stands() {
+        let msg = plain_failure(reqwest::StatusCode::BAD_GATEWAY, "<html>nope</html>");
+        assert!(msg.contains("502"), "got: {msg}");
+        assert!(
+            !msg.contains("<html>"),
+            "a 5xx drops the body either way: {msg}"
+        );
+
+        let msg = plain_failure(reqwest::StatusCode::BAD_REQUEST, "plain words");
+        assert!(msg.contains("plain words"), "got: {msg}");
     }
 
     #[test]

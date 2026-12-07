@@ -13,8 +13,8 @@ use super::store::{
     PlaylistFile, SyncMeta, TrackEntry,
 };
 use super::{
-    ensure_token, err, get_json, pagination_guard, playlist_url, send_capture, AppState, Paging,
-    PlaylistMeta, PlaylistObj, PlaylistSummary, PlaylistTrackObj, API,
+    ensure_token, err, get_json, pagination_guard, plain_failure, playlist_url, send_capture,
+    AppState, Paging, PlaylistMeta, PlaylistObj, PlaylistSummary, PlaylistTrackObj, API,
 };
 
 pub(crate) async fn fetch_tracks(
@@ -429,7 +429,7 @@ async fn apply_replace(
         )
         .await?;
         if !st.is_success() {
-            return Err(format!("Clear failed (HTTP {st}): {}", body.trim()));
+            return Err(format!("Clear failed. {}", plain_failure(st, &body)));
         }
     } else {
         for (i, chunk) in chunks.iter().enumerate() {
@@ -445,11 +445,14 @@ async fn apply_replace(
             )
             .await?;
             if !st.is_success() {
+                // Not plain_failure: its 5xx line ends "Nothing was changed", which is true
+                // where it is used and false here — a batch past the first means Spotify
+                // already holds part of this push. The status alone is the useful half, and
+                // dropping the body still keeps the gateway's operator phrase out of it.
                 return Err(format!(
-                    "Push failed at batch {} of {} (HTTP {st}): {} — Spotify currently has only the first {} track(s) of this push; your local edits are intact, push again to finish.",
+                    "Push failed at batch {} of {} (Spotify answered {st}). Spotify currently has only the first {} track(s) of this push; your local edits are intact, push again to finish.",
                     i + 1,
                     chunks.len(),
-                    body.trim(),
                     i * 100,
                 ));
             }
@@ -570,8 +573,8 @@ async fn apply_changes(
         .await?;
         if !st.is_success() {
             return Err(format!(
-                "Remove failed (HTTP {st}): {} — your local edits are intact, push again to retry.",
-                b.trim()
+                "Remove failed. {} Your local edits are intact.",
+                plain_failure(st, &b)
             ));
         }
     }

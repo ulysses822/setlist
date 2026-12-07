@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    capture_get_retry, ensure_streaming_token, err, get_json, null_default, send_capture, AppState,
-    ArtistObj, ImageObj, LinkedFrom, API,
+    capture_get_retry, ensure_streaming_token, err, get_json, null_default, plain_failure,
+    send_capture, AppState, ArtistObj, ImageObj, LinkedFrom, API,
 };
 
 /// Expose an access token to the frontend (the Web Playback SDK needs one). Deliberately the
@@ -78,7 +78,7 @@ pub async fn player_transfer(
     )
     .await?;
     if !st.is_success() {
-        return Err(format!("Transfer failed (HTTP {st}): {}", b.trim()));
+        return Err(format!("Transfer failed. {}", plain_failure(st, &b)));
     }
     Ok(())
 }
@@ -210,7 +210,7 @@ pub async fn player_state(
         return Ok(None);
     }
     if !st.is_success() {
-        return Err(format!("HTTP {st}: {}", body.trim()));
+        return Err(plain_failure(st, &body));
     }
     let p: PlayerResp = serde_json::from_str(&body).map_err(err)?;
     let (Some(device_id), Some(item)) = (p.device.id, p.item) else {
@@ -287,9 +287,9 @@ pub async fn player_command(
     .await?;
     if !st.is_success() {
         return Err(format!(
-            "Player {} failed (HTTP {st}): {}",
+            "Player {} failed. {}",
             action.as_str(),
-            b.trim()
+            plain_failure(st, &b)
         ));
     }
     Ok(())
