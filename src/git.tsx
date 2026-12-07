@@ -50,8 +50,9 @@ export function GitProvider({ children }: { children: ReactNode }) {
 
   const pull = useCallback(async () => {
     const out = await api.gitPull();
-    // Only on a real fast-forward: a refusal changed no files, so nothing needs re-reading.
-    if (out.pulled) setPulledAt(Date.now());
+    // Only on a real fast-forward: the other two outcomes changed no files, so nothing
+    // needs re-reading.
+    if (out.status === "pulled") setPulledAt(Date.now());
     refresh();
     return out;
   }, [refresh]);
@@ -119,7 +120,10 @@ export function GitPanel() {
   const git = useGit();
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState<Busy>(null);
-  const [result, setResult] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [result, setResult] = useState<{
+    kind: "ok" | "warn" | "err";
+    text: string;
+  } | null>(null);
 
   const open = git?.open ?? false;
   const status = git?.status ?? null;
@@ -175,8 +179,13 @@ export function GitPanel() {
     setResult(null);
     try {
       const out = await git.pull();
-      // A refusal is not an error: nothing was changed and the message says what to do.
-      setResult({ kind: out.pulled ? "ok" : "err", text: out.message });
+      // Nothing of this is an error, so none of it is red. Having everything already is an
+      // ordinary answer to the question; a refusal left the repo alone on purpose and the
+      // message says what to do about it.
+      setResult({
+        kind: out.status === "refused" ? "warn" : "ok",
+        text: out.message,
+      });
     } catch (e) {
       setResult({ kind: "err", text: String(e) });
     } finally {

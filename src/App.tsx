@@ -444,6 +444,7 @@ function App() {
           <span>Spotify Client ID</span>
           <input
             name="spotify-client-id"
+            autoComplete="off"
             value={clientId}
             onChange={(e) => setClientId(e.target.value)}
             placeholder="from developer.spotify.com/dashboard"
@@ -455,6 +456,7 @@ function App() {
           <div className="dir-row">
             <input
               name="data-dir"
+              autoComplete="off"
               value={dataDir}
               onChange={(e) => setDataDir(e.target.value)}
               placeholder="e.g. C:\Users\you\setlist-data"
@@ -716,6 +718,7 @@ function App() {
               <input
                 className="mono"
                 name="history-token"
+                autoComplete="off"
                 aria-label="Generated refresh token"
                 readOnly
                 value={historyToken}
@@ -745,6 +748,7 @@ function App() {
           <div className="dir-row">
             <input
               name="hub-repo"
+              autoComplete="off"
               value={hubRepo}
               onChange={(e) => saveHubRepo(e.target.value)}
               placeholder="e.g. you/my-playlists"

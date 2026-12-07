@@ -185,8 +185,11 @@ export interface PushOutcome {
 }
 
 export interface PullOutcome {
-  /** False when there was nothing to take, or when the branches diverged. */
-  pulled: boolean;
+  /**
+   * `up_to_date` and `refused` both leave the repo untouched, and neither is a failure —
+   * only `refused` is something to act on. See `PullStatus` in git.rs.
+   */
+  status: "pulled" | "up_to_date" | "refused";
   message: string;
 }
 

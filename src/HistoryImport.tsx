@@ -156,6 +156,7 @@ export default function HistoryImport({ dataDir }: { dataDir: string }) {
           <input
             className="mono"
             name="export-dir"
+            autoComplete="off"
             aria-label="Spotify export folder"
             value={dir}
             onChange={(e) => {

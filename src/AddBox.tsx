@@ -33,6 +33,7 @@ export default function AddBox({
         <input
           className="filter"
           name="spotify-track-search"
+          autoComplete="off"
           aria-label="Search Spotify for a song or album"
           placeholder={
             blocked

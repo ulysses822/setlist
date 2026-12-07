@@ -195,6 +195,7 @@ export default function StaleView({
             <input
               className="filter"
               name="stale-filter"
+              autoComplete="off"
               aria-label="Filter by title or artist"
               placeholder="Filter by title or artist…"
               value={filter}

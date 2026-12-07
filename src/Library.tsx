@@ -1056,6 +1056,7 @@ export default function Library() {
         <input
           className="filter"
           name="sidebar-filter"
+          autoComplete="off"
           aria-label={mode === "playlists" ? "Filter playlists" : "Search songs across playlists"}
           placeholder={mode === "playlists" ? "Filter playlists…" : "Search songs across playlists…"}
           value={filter}
@@ -1195,6 +1196,7 @@ export default function Library() {
                       <input
                         className="eh-name-input"
                         name="playlist-name"
+                        autoComplete="off"
                         aria-label="Playlist name"
                         value={draft.name}
                         onChange={(e) => setMeta({ name: e.target.value })}

@@ -87,6 +87,7 @@ export default function AllSongsView({
         <input
           className="filter"
           name="library-filter"
+          autoComplete="off"
           aria-label="Filter by title or artist"
           placeholder="Filter by title or artist…"
           value={filter}
