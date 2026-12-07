@@ -251,6 +251,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       player.addListener("playback_error", ({ message }) =>
         setError(`Playback error: ${message}`)
       );
+      // Chromium — and so WebView2 — will not start audio without a user gesture. Playback
+      // is started through the Web API rather than the SDK, so Spotify reports the track as
+      // playing regardless: the bar moves, the row lights up, and nothing comes out. Until
+      // this listener existed the app had no way to say so.
+      player.addListener("autoplay_failed", () =>
+        setError("Windows blocked playback from starting. Press play again.")
+      );
       void player.connect();
     }
 
@@ -372,6 +379,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const play: PlayerApi["play"] = useCallback(async (contextUri, offsetUri, uris) => {
+    // First, and before any await: the gesture that opened this window is gone by the time
+    // the first one resolves, and this is the call that tells the webview the audio it is
+    // about to receive was asked for. Harmless when the output is a remote device.
+    void playerRef.current?.activateElement?.().catch(() => {});
     // Honor the chosen output: if playback lives on another device, start there.
     const device = remoteRef.current?.id ?? deviceRef.current;
     if (!device) {

@@ -3601,12 +3601,25 @@ button.status-badge:hover {
   background: var(--sunken);
   border-radius: 999px;
   cursor: pointer;
-  overflow: hidden;
+  position: relative;
 }
 
 .pb-fill {
   height: 100%;
   background: var(--accent);
+  /* Rounds itself now that the track no longer clips it. The track carried
+     `overflow: hidden` for this, which would also have clipped the grab area below. */
+  border-radius: 999px;
+}
+
+/* A 5px bar is a poor thing to hit, and a seek that lands a few pixels high does nothing at
+   all — which reads as a dead control rather than a near miss. This takes the click across
+   a 19px band without changing anything that is drawn. The handler measures
+   `currentTarget`, still the 5px bar, so the position it computes is unaffected. */
+.pb-track::before {
+  content: "";
+  position: absolute;
+  inset: -7px 0;
 }
 
 /* --- Device picker (Spotify Connect) --- */
