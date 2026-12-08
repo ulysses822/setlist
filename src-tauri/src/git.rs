@@ -226,6 +226,17 @@ pub fn require_remote(dir: &Path) -> Result<(), String> {
 }
 
 pub fn status(dir: &Path) -> Result<RepoStatus, String> {
+    read_status(dir, true)
+}
+
+/// The same read, with the remote check made optional.
+///
+/// Everything here is a local git command except the fetch, which is a network round trip
+/// and the only slow part. `behind` is the one field that needs it. Straight after a commit
+/// nothing about the remote can have changed, so that path reads the rest and skips it: the
+/// panel can say what there is to push the moment the commit lands, instead of waiting on a
+/// fetch to tell it something it already knows.
+fn read_status(dir: &Path, fetch: bool) -> Result<RepoStatus, String> {
     if !is_repo(dir) {
         return Err(
             "Your data folder isn't a git repository. Run `git init` there (or pick a folder that \
@@ -246,7 +257,7 @@ pub fn status(dir: &Path) -> Result<RepoStatus, String> {
     };
     // Fetch first: without it `behind` would only ever move after a rejected push, which is
     // exactly the moment it's too late to be useful.
-    let remote_checked = has_remote && fetch_quietly(dir, &branch);
+    let remote_checked = fetch && has_remote && fetch_quietly(dir, &branch);
     let behind = if has_remote {
         behind_count(dir, &branch, has_upstream)
     } else {
@@ -819,7 +830,10 @@ pub fn commit(dir: &Path, message: &str) -> Result<RepoStatus, String> {
         }
         return Err(err.trim().to_string());
     }
-    status(dir)
+    // No fetch: a commit cannot have changed what the remote holds, and making someone wait
+    // on the network to be told their own commit is ready to push is how "Committed" comes
+    // to look like the end of the job.
+    read_status(dir, false)
 }
 
 /// Files the GitHub Actions history logger commits on its own schedule. The remote almost
