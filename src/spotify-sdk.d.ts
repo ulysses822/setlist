@@ -45,6 +45,13 @@ export interface SpotifyPlayer {
     event: "initialization_error" | "authentication_error" | "account_error" | "playback_error",
     cb: (e: SpotifyErrorEvent) => void
   ): boolean;
+  /** Emitted when the browser refused to start audio. Carries nothing. */
+  addListener(event: "autoplay_failed", cb: () => void): boolean;
+  /**
+   * Unblocks the SDK's audio element against the autoplay policy. Must be called from
+   * inside a user gesture, so before the first `await` of whatever handles the click.
+   */
+  activateElement(): Promise<void>;
   connect(): Promise<boolean>;
   disconnect(): void;
   getCurrentState(): Promise<SpotifyWebPlaybackState | null>;

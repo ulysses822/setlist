@@ -16,6 +16,8 @@ interface GitApi {
   /** Set when status couldn't be read (no data folder, or not a git repo). */
   error: string | null;
   refresh: () => void;
+  /** Take a status an operation already returned, instead of asking again for it. */
+  applyStatus: (s: RepoStatus) => void;
   /** Fast-forward onto the remote. Lives here rather than in the panel because a pull
    *  rewrites playlist files, and `pulledAt` is how the rest of the app hears about it. */
   pull: () => Promise<PullOutcome>;
@@ -34,6 +36,11 @@ export function GitProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [pulledAt, setPulledAt] = useState(0);
+
+  const applyStatus = useCallback((s: RepoStatus) => {
+    setStatus(s);
+    setError(null);
+  }, []);
 
   const refresh = useCallback(() => {
     api
@@ -66,7 +73,9 @@ export function GitProvider({ children }: { children: ReactNode }) {
   }, [open, refresh]);
 
   return (
-    <Ctx.Provider value={{ status, error, refresh, pull, pulledAt, open, setOpen }}>
+    <Ctx.Provider
+      value={{ status, error, refresh, applyStatus, pull, pulledAt, open, setOpen }}
+    >
       {children}
     </Ctx.Provider>
   );
@@ -132,12 +141,19 @@ export function GitPanel() {
   // working tree and new changes remain). Overwrites the textarea — edits are per-session.
   useEffect(() => {
     if (!open) return;
-    setResult(null);
     api
       .gitSuggestMessage()
       .then(setMsg)
       .catch(() => setMsg(""));
   }, [open, status?.changes.length]);
+
+  // Clearing the result belongs to opening the panel, not to the working tree changing.
+  // It used to ride along with the effect above, and committing changes the tree — so the
+  // answer to the button just pressed was wiped by its own success. That went unnoticed
+  // while the status it keyed on arrived seconds late; it does not any more.
+  useEffect(() => {
+    if (open) setResult(null);
+  }, [open]);
 
   if (!git || !open) return null;
 
@@ -148,9 +164,12 @@ export function GitPanel() {
     setBusy("commit");
     setResult(null);
     try {
-      await api.gitCommit(msg);
-      setResult({ kind: "ok", text: "Committed." });
-      git.refresh();
+      // The commit already read the repo back, so take that rather than asking again: the
+      // second read fetches from the remote, and until it landed the panel still showed the
+      // state from before the commit — nothing to push, seconds after you pushed a button
+      // labelled Commit.
+      git.applyStatus(await api.gitCommit(msg));
+      setResult({ kind: "ok", text: "Committed. Not pushed yet." });
     } catch (e) {
       setResult({ kind: "err", text: String(e) });
     } finally {

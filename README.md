@@ -24,6 +24,11 @@ by merging another playlist in; each skips what is already there. Sorting the ed
 duration or an audio feature can be applied to the playlist, staged and diffed like any other
 edit.
 
+**All songs** is the library as one list: every song once, however many playlists hold it, each
+row naming them. Filter by title or artist, sort by title, length or how many playlists a song
+is in, play anything from there, and click a row to open it in its playlist. Editing still
+happens in the playlist; this view only reads.
+
 **Cleanup.** A doctor pass finds exact duplicates and near-duplicates (the same recording under
 different release ids), across playlists as well as within one, and proposes fixes you review.
 Tracks that have gone unavailable are flagged with a playable replacement suggested from your
@@ -38,6 +43,11 @@ are flagged either per metric or jointly across all eight dimensions, which catc
 combinations no single metric shows. A mood goal per playlist flags the tracks that miss it.
 Features come from ReccoBeats and are cached locally.
 
+A similarity map plots every playlist against two features you choose, shaded by a third, which
+is the quickest way to see which two of them are doing the same job. The axes are fitted once
+and then held, so the map does not reshuffle itself every time you edit a playlist; Recalculate
+re-fits them when you want it to.
+
 **Playback.** Spotify Premium only: a persistent playback bar, play from any track, seek, skip,
 volume, and a device picker that moves playback between Setlist, your phone and your speakers
 mid-song. When music plays elsewhere the bar follows that session. The sidebar shows an
@@ -47,8 +57,10 @@ same song.
 **Listening history.** A GitHub Actions workflow in your data repo appends recently-played
 tracks to `history/plays.jsonl`, with the app closed and the machine off. The History tab reads
 it back as a filterable log (marking plays no playlist holds any more) and as charts you drill
-from all time into a month into a week, alongside a weekday-by-hour grid. Every day-grained
-chart shares one scale, so a quiet week still looks quiet next to its month.
+from all time into a year, a month and a week, alongside a weekday-by-hour grid. Every day-grained
+chart shares one scale, so a quiet week still looks quiet next to its month. A song you keep
+playing but never filed can go into a playlist from the row it played on, or from the
+top-tracks list.
 
 The poller is best-effort, not a record. `recently-played` returns the last 50 tracks and
 nothing older, and GitHub's scheduler grants a fraction of the runs a cron asks for — measured
@@ -56,6 +68,12 @@ on one real data repo, about 3.5 a day against 48 requested, median gap 6.9 hour
 the gaps is Spotify's own **extended streaming history** export, which reaches back to the day
 you made the account: request it from your account privacy settings and merge it in from the
 History tab, dry run first.
+
+After a merge, let it fill in the codes. The export carries no ISRC, and a Spotify id names a
+*release* rather than a recording, so an imported play can end up under a different id from the
+one your playlist holds. That shows up as a song you filed years ago sitting under "not in a
+playlist". Setlist asks Spotify for the real code one track at a time, which takes a while on a
+decade of listening, so it is resumable: leave it, come back, carry on.
 
 Setlist is narrow on purpose. Playlist files outside Spotify, a review step before anything is
 written, and no process between you and the API are what it has that the extension-based tools
@@ -86,9 +104,13 @@ deletes those), then **Connect Spotify** and **Refresh**.
 ![The Setup tab: a field for the Spotify Client ID, a data-folder picker, the redirect URI
 to register, and buttons to connect and refresh playlists.](docs/screenshots/setup.png)
 
+Setup's **write-access check** is worth running once before you trust it with a real send. It
+adds and removes a track on a playlist you own, then creates and deletes a test playlist.
+Nothing is left behind.
+
 ## Build from source
 
-You need Node.js 22.13+ or 24, Rust 1.88+ (<https://rustup.rs>), and the MSVC C++ build tools
+You need Node.js 22.13+, 24 or 26+, Rust 1.88+ (<https://rustup.rs>), and the MSVC C++ build tools
 (WebView2 ships with Windows 11). Details: <https://tauri.app/start/prerequisites/>.
 
 Both floors are recorded where the tools check them — `engines` in `package.json` with
