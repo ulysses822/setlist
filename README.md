@@ -6,9 +6,9 @@ explicitly send. Spotify reorders playlists on a mis-drag, greys tracks out with
 and keeps your play history to itself; keeping the playlists as files you can diff and revert
 is the answer to all three.
 
-![Setlist editing a playlist: the mood radar and per-track audio metrics, the sidebar
-carrying the playlist's staged name and track count, and a bar counting the changes staged
-against Spotify.](docs/screenshots/library.png)
+![Setlist with a 194-track playlist open: the mood radar and the seven feature readings beside
+it, the per-track metric columns below, the playlist sidebar with a track count against each
+name, and the playback bar.](docs/screenshots/library.png)
 
 ## What it does
 
@@ -23,6 +23,10 @@ Songs go in by search, by whole album, from whatever is playing, or
 by merging another playlist in; each skips what is already there. Sorting the editor by title,
 duration or an audio feature can be applied to the playlist, staged and diffed like any other
 edit.
+
+![The same playlist showing its pending changes against Spotify: one song added, four being
+removed with their rows struck through, one moved, and a count of all three above the
+list.](docs/screenshots/changes.png)
 
 **All songs** is the library as one list: every song once, however many playlists hold it, each
 row naming them. Filter by title or artist, sort by title, length or how many playlists a song
@@ -61,6 +65,10 @@ from all time into a year, a month and a week, alongside a weekday-by-hour grid.
 chart shares one scale, so a quiet week still looks quiet next to its month. A song you keep
 playing but never filed can go into a playlist from the row it played on, or from the
 top-tracks list.
+
+![The History tab drilled into one year: a bar per month, a weekday-by-hour grid shaded by how
+much was played in each slot, and the year's most-played tracks, each with the number of plays
+and a marker on the ones no playlist holds.](docs/screenshots/history.png)
 
 The poller is best-effort, not a record. `recently-played` returns the last 50 tracks and
 nothing older, and GitHub's scheduler grants a fraction of the runs a cron asks for — measured
@@ -101,8 +109,9 @@ On first run, open the **Setup** tab: paste the Client ID, **Browse…** to a da
 dedicated private git repo; Setup refuses one inside the app's own folders, since uninstalling
 deletes those), then **Connect Spotify** and **Refresh**.
 
-![The Setup tab: a field for the Spotify Client ID, a data-folder picker, the redirect URI
-to register, and buttons to connect and refresh playlists.](docs/screenshots/setup.png)
+![The Setup tab: numbered steps for settings, connecting, pulling your playlists and checking
+write access, with fields for the Spotify Client ID and the data folder and the redirect URI to
+register.](docs/screenshots/setup.png)
 
 Setup's **write-access check** is worth running once before you trust it with a real send. It
 adds and removes a track on a playlist you own, then creates and deletes a test playlist.
