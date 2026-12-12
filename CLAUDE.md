@@ -168,22 +168,43 @@ never pulled into the program. `ci.yml`'s `frontend` job runs on ubuntu and cann
 here; keep names distinct rather than relying on noticing.
 
 **Spotify removed endpoints this app used, and the reference pages still document them.**
-Setlist is a development-mode app and cannot stop being one: since May 2025 Spotify only
-accepts quota-extension applications from organisations, against a 250,000 monthly-user bar.
+Setlist is a **Personal tier** app and cannot stop being one. December 2026 renamed the tiers
+— Development Mode became Personal, Extended Quota Access became Business — and dropped the
+250,000 monthly-user bar that used to gate the upper one, but what replaced it is a registered
+business and KYB verification, which an individual has no more of than the users. Personal
+carries its own ceiling: an app there may serve at most five users.
 Development-mode apps lost a pile of endpoints in the February 2026 changes (9 March 2026 for
 apps that already existed), and the per-endpoint reference pages were not updated to match —
 `get-several-tracks` still documents its 50-id maximum. **Check the changelog, not the
 reference page**, before building on any endpoint:
 `developer.spotify.com/documentation/web-api/references/changes/<month>-<year>` and the
-February 2026 migration guide. What bit here: `GET /tracks` (fifty ids at once) is gone, and
-its replacement is `GET /tracks/{id}`, one request per track at 150ms apart — which turned the
-ISRC backfill from a few hundred requests into a job that has to be resumable.
-`GET /artists/{id}/top-tracks` is gone with no replacement, which is why there is no "add from
+February 2026 migration guide. What bit here: `GET /tracks` (fifty ids at once) was taken away,
+and one request per track proved unusable — see `history/codes.rs`, which looks codes up through
+a scratch playlist instead. **December 2026 reverted it for Personal**, along with the other
+"Get Several" endpoints, so that workaround may now be unnecessary; the changelog says nothing
+about an id limit or whether `external_ids` comes back with it, and the second is the whole
+point, so probe before rewriting. Note what was *not* reverted:
+`GET /artists/{id}/top-tracks` is still gone with no replacement, which is why there is no "add from
 artist". `GET /playlists/{id}/tracks` is gone in favour of `/items`, which this app already
 used. `external_ids` was listed as removed from the track object in February and **reverted in
 March**, so ISRCs are still returned — the two changelogs have to be read together. A removed
 endpoint answers `403 Forbidden` with no explanation, so `get_json` names the endpoint in its
 error; a 403 naming one of these is the endpoint being gone, not a scope or token problem.
+
+**Refresh tokens expire six months after authorization, and nothing extends them.** Spotify
+introduced this on 18 June 2026 and began enforcing it for existing apps on 20 July 2026. The
+clock runs from the authorization, not from last use, so a token refreshed every half hour
+dies on exactly the same day as one left alone — and the token carries no issuance timestamp,
+so the only way to know when it started is to have written it down. `config.rs` does, in
+`authorized_at`, set by the login command in `lib.rs` and deliberately *not* by the refresh
+path: a rotated token inherits the original deadline rather than earning a new one.
+
+Expiry arrives as `400` with `invalid_grant`, which `auth.rs` already treats as a dead token —
+it drops the stored one and tells the user to reconnect, which is the right behaviour and
+predates knowing why. The app half is therefore self-announcing. **The history logger is not.**
+It runs unattended in Actions with a token in a CI secret, and when that dies it fails every
+run forever until a human re-mints it. That is the case the README now covers and the reason
+`tokenExpiry.ts` warns three weeks ahead rather than at the end.
 
 **`lint:web` runs `--max-warnings 9`.** There are nine `react-hooks/exhaustive-deps` warnings and
 they are deliberate (each is a behavioural question about a stale memo — see the reasoning in

@@ -95,9 +95,26 @@ fn open_folder(path: String) -> Result<(), String> {
     open::that(dir).map_err(|e| e.to_string())
 }
 
+/// What state the Spotify connection is in. Two facts from two stores, because answering
+/// "can I use this, and for how much longer" needs both: whether a refresh token exists at
+/// all (the keychain), and when it was authorized (the config). Spotify expires a refresh
+/// token six months after authorization and will not say when that was, so the second half
+/// is only knowable because we wrote it down.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthStatus {
+    connected: bool,
+    /// Unix seconds, or `None` for a login made before this was recorded — which reads as
+    /// "connected, expiry unknown" rather than as an alarm, since the token may be fine.
+    authorized_at: Option<i64>,
+}
+
 #[tauri::command(async)]
-fn auth_status() -> bool {
-    spotify::has_refresh_token()
+fn auth_status(app: tauri::AppHandle) -> AuthStatus {
+    AuthStatus {
+        connected: spotify::has_refresh_token(),
+        authorized_at: config::load(&app).ok().and_then(|c| c.authorized_at),
+    }
 }
 
 /// Mint a minimal-scope (user-read-recently-played) refresh token for the GitHub Actions
@@ -362,11 +379,23 @@ async fn spotify_login(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<Profile, String> {
-    spotify::login(&state, require_client_id(&app)?).await
+    let profile = spotify::login(&state, require_client_id(&app)?).await?;
+    // Only here, and never in the refresh path: Spotify measures the six months from this
+    // moment, so a rotated token inherits this deadline rather than earning a new one.
+    // A failure to write it loses the warning, not the login, so it does not fail the login.
+    if let Ok(mut cfg) = config::load(&app) {
+        cfg.authorized_at = Some(chrono::Utc::now().timestamp());
+        let _ = config::save(&app, &cfg);
+    }
+    Ok(profile)
 }
 
 #[tauri::command(async)]
-fn spotify_logout() -> Result<(), String> {
+fn spotify_logout(app: tauri::AppHandle) -> Result<(), String> {
+    if let Ok(mut cfg) = config::load(&app) {
+        cfg.authorized_at = None;
+        let _ = config::save(&app, &cfg);
+    }
     spotify::logout()
 }
 

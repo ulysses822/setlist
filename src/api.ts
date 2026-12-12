@@ -5,6 +5,13 @@ export interface AppConfig {
   data_dir: string;
 }
 
+/** The mirror of `AuthStatus` in `lib.rs`. */
+export interface AuthStatus {
+  connected: boolean;
+  /** Unix *seconds* of the authorization, or null if it predates Setlist recording it. */
+  authorizedAt: number | null;
+}
+
 export interface Profile {
   id: string;
   display_name: string | null;
@@ -386,7 +393,11 @@ export const api = {
   // Show a folder in the system file explorer.
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   redirectUri: () => invoke<string>("redirect_uri"),
-  authStatus: () => invoke<boolean>("auth_status"),
+  // Both halves of "what state is the connection in": whether a refresh token exists, and
+  // when it was authorized. Spotify expires one six months after authorization and will not
+  // say when that was, so `authorizedAt` is what Setlist wrote down. Null for a login made
+  // before it started recording that.
+  authStatus: () => invoke<AuthStatus>("auth_status"),
   // One-time, minimal-scope refresh token for the GitHub Actions history poller. Confidential
   // flow (client secret, no PKCE) so the token doesn't rotate; the secret isn't persisted.
   mintHistoryToken: (clientSecret: string) =>

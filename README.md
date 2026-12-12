@@ -173,7 +173,18 @@ Open **Setup → Listening-history logger** and:
    independent of the app's own login.
 3. Add `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` and `SPOTIFY_REFRESH_TOKEN` as secrets on
    the data repo (Setup deep-links there). The client secret matters: refreshes authenticated
-   with it don't rotate the token, so it never goes stale.
+   with it don't rotate the token, so a run can't spend one and leave the next with a stale
+   copy.
+
+**Re-mint that token every six months.** Since June 2026 Spotify expires a refresh token six
+months after you authorize it, measured from the authorization and not extended by use — so
+polling every half hour keeps it no fresher than leaving it alone. When it goes, the workflow
+starts failing with `400 invalid_grant` on every run, which GitHub will email you about but
+nothing else will. Generate a new token, update `SPOTIFY_REFRESH_TOKEN`, and the poller picks
+up where it left off; the plays missed in between come back from the streaming-history export.
+
+Setlist's own login has the same six-month life, but that one announces itself — Setup says to
+reconnect, and it starts saying so three weeks ahead.
 
 From a terminal instead — including on macOS or Linux, where the app doesn't build but the data
 repo's workflow runs fine — `node scripts/get-refresh-token.mjs <client_id>` mints the same

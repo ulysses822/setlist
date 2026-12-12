@@ -8,6 +8,7 @@ import HistoryView from "./HistoryView";
 import HistoryImport from "./HistoryImport";
 import { ThemeToggle } from "./theme";
 import * as prefs from "./prefs";
+import { expiryNote, tokenLife } from "./tokenExpiry";
 import "./App.css";
 
 type Tab = "library" | "history" | "setup";
@@ -91,6 +92,12 @@ function App() {
   const [dataDir, setDataDir] = useState("");
   const [redirect, setRedirect] = useState("");
   const [connected, setConnected] = useState(false);
+  // Unix seconds of the Spotify authorization, for the six-month expiry note below.
+  const [authorizedAt, setAuthorizedAt] = useState<number | null>(null);
+  // Read once per render rather than on a timer: the window is open for minutes and the
+  // thing being measured moves in days, so a clock ticking here would buy nothing.
+  const expiryLife = tokenLife(authorizedAt, Date.now());
+  const expiry = expiryNote(expiryLife);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
   const [probe, setProbe] = useState<ProbeStep[]>([]);
@@ -135,7 +142,9 @@ function App() {
         setClientId(cfg.client_id);
         setDataDir(cfg.data_dir);
         setRedirect(await api.redirectUri());
-        setConnected(await api.authStatus());
+        const auth = await api.authStatus();
+        setConnected(auth.connected);
+        setAuthorizedAt(auth.authorizedAt);
       } catch (e) {
         setStatus({ kind: "err", msg: String(e) });
       }
@@ -151,7 +160,12 @@ function App() {
   // the keyring couldn't be read, which every command that needs it will report properly —
   // an indicator that stays as it was beats one that flaps on a transient miss.
   useEffect(() => {
-    api.authStatus().then(setConnected).catch(() => {});
+    api.authStatus()
+      .then((a) => {
+        setConnected(a.connected);
+        setAuthorizedAt(a.authorizedAt);
+      })
+      .catch(() => {});
   }, [tab]);
 
   // Pick the data folder via the native folder picker (no path-typing needed).
@@ -500,7 +514,13 @@ function App() {
               Disconnect
             </button>
           </div>
-        ) : (
+        ) : null}
+        {connected && expiry ? (
+          <p className={`hint${expiryLife.kind === "due" ? " warn" : ""}`}>
+            {expiry} Reconnect to start another six months.
+          </p>
+        ) : null}
+        {connected ? null : (
           <button
             className="btn"
             onClick={connect}

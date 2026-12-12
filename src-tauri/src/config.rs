@@ -15,6 +15,20 @@ pub struct AppConfig {
     /// so playlist data can never end up inside the app's own repo/install dir.
     #[serde(default)]
     pub data_dir: String,
+    /// Unix seconds at which the Spotify login was *authorized*, or `None` if never.
+    ///
+    /// Here because Spotify will not tell us. Refresh tokens expire six months after
+    /// authorization, the clock runs from authorization rather than from last use, and the
+    /// token carries no issuance timestamp to read it off. So the only way to warn before a
+    /// login dies is to write down when it started.
+    ///
+    /// Set when a login completes and cleared on logout, never on refresh — a rotated token
+    /// inherits the original deadline rather than starting a new one, so touching this on
+    /// refresh would promise six more months the account has not got.
+    ///
+    /// Not a secret, which is why it may sit here: it says when a token began, not what it is.
+    #[serde(default)]
+    pub authorized_at: Option<i64>,
 }
 
 fn config_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {

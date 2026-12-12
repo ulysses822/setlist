@@ -766,6 +766,13 @@ body {
   margin: 4px 0 16px;
 }
 
+/* A hint that has stopped being background information. Only the colour changes: the note
+   it marks is one sentence in the same place as any other hint, because a login six months
+   old is something to do soon rather than something that has gone wrong. */
+.hint.warn {
+  color: var(--warn);
+}
+
 .hint code,
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
