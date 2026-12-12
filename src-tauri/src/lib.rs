@@ -59,13 +59,15 @@ fn set_config(app: tauri::AppHandle, client_id: String, data_dir: String) -> Res
     if !data_dir.is_empty() {
         config::validate_data_dir_choice(&app, &data_dir)?;
     }
-    config::save(
-        &app,
-        &AppConfig {
-            client_id: client_id.trim().to_string(),
-            data_dir,
-        },
-    )
+    // Change these two and leave the rest of the file alone, rather than rebuilding the
+    // config from what this command happens to receive. Saving settings has nothing to do
+    // with when the Spotify login was authorized, and a fresh struct would drop
+    // `authorized_at` on every save — silently retiring the expiry warning for exactly the
+    // people who are connected. The same would be true of anything added here later.
+    let mut cfg = config::load(&app).unwrap_or_default();
+    cfg.client_id = client_id.trim().to_string();
+    cfg.data_dir = data_dir;
+    config::save(&app, &cfg)
 }
 
 /// The loopback URI the user must register in the Spotify dashboard.
