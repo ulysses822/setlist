@@ -1343,98 +1343,27 @@ pub async fn suggest_replacement(
 ///
 /// Fixed rather than unique so that a run interrupted before it could tidy up leaves exactly
 /// one of these behind, and the next run finds and reuses it instead of accumulating them.
-pub(crate) const SCRATCH_PLAYLIST: &str = "Setlist — temporary, safe to delete";
-
-/// Find the scratch playlist, or make one.
+/// Ask Spotify about up to fifty releases at once, for the ISRC and length the play log is
+/// missing. `None` where Spotify holds nothing under that id.
 ///
-/// Private, and named so a human who stumbles on it in their Spotify client knows what it is
-/// and that it can go.
-pub(crate) async fn scratch_playlist(state: &AppState, client_id: &str) -> Result<String, String> {
-    let mut url = format!("{API}/me/playlists?limit=50");
-    let mut pages = 0;
-    loop {
-        pagination_guard(&mut pages)?;
-        // `PlaylistObj`, matching what a pull reads this same endpoint as.
-        let page: Paging<PlaylistObj> = get_json(state, client_id, &url).await?;
-        if let Some(found) = page.items.iter().find(|p| p.name == SCRATCH_PLAYLIST) {
-            return Ok(found.id.clone());
-        }
-        match page.next {
-            Some(next) => url = next,
-            None => break,
-        }
-    }
-
-    let (st, body) = send_capture(
-        state,
-        client_id,
-        state
-            .http
-            .post(format!("{API}/me/playlists"))
-            .json(&serde_json::json!({
-                "name": SCRATCH_PLAYLIST,
-                "description": "Setlist uses this to look up track codes in bulk. Deleting it is safe.",
-                "public": false,
-            })),
-    )
-    .await?;
-    if !st.is_success() {
-        return Err(format!(
-            "Couldn't create the lookup playlist. {}",
-            plain_failure(st, &body)
-        ));
-    }
-    let created: PlaylistMeta = serde_json::from_str(&body).map_err(err)?;
-    Ok(created.id)
-}
-
-/// Stop following the scratch playlist, which is how Spotify deletes one.
-pub(crate) async fn drop_scratch_playlist(
+/// This used to go the long way round. The batch track read was withdrawn from
+/// development-mode apps in February 2026 and one request per track proved unusable — a real
+/// run spent 601 requests to resolve 595 releases and then earned a 429 carrying an
+/// 86,255-second `Retry-After`, which is a daily quota rather than a pacing complaint. So the
+/// ids went into a scratch playlist and came back out of it, the playlist endpoints having
+/// kept their batch sizes.
+///
+/// December 2026 gave the endpoint back to the Personal tier, and a probe against a real
+/// token confirmed what the changelog did not say: the track objects still carry
+/// `external_ids.isrc`, which is the only reason any of this exists. So it asks directly.
+/// That ends the oddity of writing to someone's Spotify account — create a playlist, fill it,
+/// read it, delete it — in order to perform a read, and the playlist-write authority that
+/// went with it.
+///
+/// No `market`: that is what asks Spotify to relink, and nothing here needs `is_playable`.
+pub(crate) async fn codes_for_ids(
     state: &AppState,
     client_id: &str,
-    pid: &str,
-) -> Result<(), String> {
-    let (st, body) = send_capture(
-        state,
-        client_id,
-        state
-            .http
-            .delete(format!("{}/followers", playlist_url(pid)?)),
-    )
-    .await?;
-    if st.is_success() {
-        return Ok(());
-    }
-    Err(format!(
-        "Couldn't remove the lookup playlist. {} It is called {SCRATCH_PLAYLIST:?} in your Spotify account and can be deleted by hand.",
-        plain_failure(st, &body)
-    ))
-}
-
-/// Read the ISRC, artists and length of every track `ids` names, 100 ids per write and 50 per
-/// read instead of one request per track.
-///
-/// Why this exists: Spotify removed the batch track read for development-mode apps in
-/// February 2026, leaving one request per track against a daily quota that one real run put
-/// somewhere near 600. A decade of listening is twelve thousand releases, which at that rate
-/// is three weeks. Writing the ids into a playlist and reading the playlist back costs about
-/// thirty requests per thousand, because the playlist endpoints kept their batch sizes.
-///
-/// The answers come back positionally. Adds preserve the order of the `uris` array, so entry
-/// *i* of the playlist answers for id *i* — which matters because a read may hand back a
-/// relinked release instead of the one asked for, and `linked_from`, which used to say so,
-/// went in the same February change. Position survives relinking; a uri comparison would not.
-///
-/// It is therefore only sound while the playlist holds exactly what was put in it, and that
-/// is checked rather than assumed: a short read means the positions have shifted and the
-/// whole round is discarded. A wrong ISRC is worse than a missing one — it would file a play
-/// under another recording for good.
-///
-/// Returns one slot per id, `None` where Spotify had nothing to say about it at all.
-pub(crate) async fn codes_via_playlist(
-    state: &AppState,
-    client_id: &str,
-    pid: &str,
     ids: &[String],
 ) -> Result<Vec<Option<TrackEntry>>, String> {
     for id in ids {
@@ -1442,48 +1371,22 @@ pub(crate) async fn codes_via_playlist(
             return Err(format!("{id:?} is not a Spotify id."));
         }
     }
-    let items = format!("{}/items", playlist_url(pid)?);
-    let uris: Vec<String> = ids.iter().map(|id| format!("spotify:track:{id}")).collect();
 
-    // The first write is a PUT, which replaces whatever the previous round left behind; the
-    // rest append. The same shape as a push, for the same reason.
-    for (i, chunk) in uris.chunks(100).enumerate() {
-        let rb = if i == 0 {
-            state.http.put(&items)
-        } else {
-            state.http.post(&items)
-        };
-        let (st, body) = send_capture(
-            state,
-            client_id,
-            rb.json(&serde_json::json!({ "uris": chunk })),
-        )
-        .await?;
-        if !st.is_success() {
-            return Err(format!(
-                "Couldn't send a batch of ids for lookup. {}",
-                plain_failure(st, &body)
-            ));
-        }
+    #[derive(Deserialize)]
+    struct Several {
+        tracks: Vec<Option<TrackObj>>,
     }
 
-    // No `market`: it is what asks Spotify to relink, and nothing here needs `is_playable`.
-    let mut url = format!("{items}?limit=50");
-    let mut out: Vec<Option<TrackEntry>> = Vec::with_capacity(ids.len());
-    let mut pages = 0;
-    loop {
-        pagination_guard(&mut pages)?;
-        let page: Paging<PlaylistTrackObj> = get_json(state, client_id, &url).await?;
-        out.extend(page.items.into_iter().map(|e| e.item.map(entry_from)));
-        match page.next {
-            Some(next) => url = next,
-            None => break,
-        }
-    }
+    let url = format!("{API}/tracks?ids={}", ids.join(","));
+    let got: Several = get_json(state, client_id, &url).await?;
+    let out: Vec<Option<TrackEntry>> = got.tracks.into_iter().map(|t| t.map(entry_from)).collect();
 
+    // Spotify answers positionally, so a short or long list means the caller can no longer
+    // tell which answer belongs to which id. Refusing the batch beats writing the wrong ISRC
+    // onto a play, which nothing downstream could detect.
     if out.len() != ids.len() {
         return Err(format!(
-            "Staged {} ids for lookup and read {} back, so which answer belongs to which id is no longer known. Nothing was recorded for this batch.",
+            "Asked about {} ids and got {} answers back, so which answer belongs to which id is no longer known. Nothing was recorded for this batch.",
             ids.len(),
             out.len()
         ));

@@ -412,20 +412,30 @@ fn fill(log: &str, details: &HashMap<String, Details>) -> Result<(String, usize)
 
 /// How many ids to stage in the scratch playlist per round.
 ///
-/// A round costs one write per hundred ids and one read per fifty, so a thousand is about
-/// thirty requests and the per-round overhead is already negligible at that size. It is also
-/// how much a stopped run can lose, since the log is written once a round.
+/// A round costs one read per `PER_REQUEST` ids, so a thousand is twenty-one requests and the
+/// per-round overhead is already negligible at that size. It is also how much a stopped run
+/// can lose, since the log is written once a round. It need not divide evenly: the last
+/// request of a round is simply shorter.
 const ROUND: usize = 1_000;
+
+/// Ids per request. Spotify's reference page documents fifty as the maximum and that page has
+/// been wrong about this endpoint before — it went on documenting the limit for the ten months
+/// the endpoint did not exist. Forty-eight is what a probe against a real token actually
+/// demonstrated, and the two spare slots buy nothing worth a failed batch.
+const PER_REQUEST: usize = 48;
+
+/// Checked by the compiler rather than by a test, because a test would only fold the constant
+/// anyway. The next person to read "50" on the reference page and reach for it is who this is
+/// for: that page kept documenting this limit through the ten months the endpoint did not
+/// exist, so it is not evidence of anything.
+const _: () = assert!(PER_REQUEST > 0 && PER_REQUEST <= 50);
 
 /// Ask Spotify for every detail the log is missing and write them into it.
 ///
-/// Through a scratch playlist rather than one request per track. Spotify removed the batch
-/// track read for development-mode apps in February 2026, and one real run showed what the
-/// replacement costs: 601 requests resolved 595 releases and then earned a 429 with a
-/// 86,255-second Retry-After — a daily quota, not a pacing complaint, so asking more slowly
-/// would not have helped. Twelve thousand releases at that rate is three weeks. The playlist
-/// endpoints kept their batch sizes, so writing the ids into a playlist and reading it back
-/// is about thirty requests per thousand instead of a thousand.
+/// Forty-eight at a time, which is what `codes_for_ids` is for. One request per track was
+/// measured and is not an option: 601 requests resolved 595 releases and then earned a 429
+/// with an 86,255-second Retry-After — a daily quota, not a pacing complaint, so asking more
+/// slowly would not have helped. Twelve thousand releases at that rate is three weeks.
 ///
 /// Resumable, and with no state of its own to make it so: answers go into the log at the end
 /// of every round, and `plan` works out what is left by reading the log. A run stopped by
@@ -470,24 +480,21 @@ pub async fn run(
         return Ok(report);
     }
 
-    let pid = crate::spotify::scratch_playlist(state, client_id).await?;
     let started = std::time::Instant::now();
     let mut asked = 0;
 
     for round in lookup.chunks(ROUND) {
-        // One repeat before giving up on a round, because a round is safe to repeat: it
-        // begins by *replacing* the playlist's contents, so whatever a failed attempt left
-        // behind is overwritten rather than added to, and the positions still line up.
-        //
-        // Worth having because the first real run of this ended after a single round on a
-        // 503 — Spotify's gateway with nothing to route to, gone again a minute later. A
-        // pass of eleven rounds that any one blip can end is a pass nobody can finish.
+        // One repeat before giving up, which a read is trivially safe to do — it changes
+        // nothing, so a second attempt cannot double anything up. Worth having because the
+        // first real run of this ended after a single round on a 503, Spotify's gateway with
+        // nothing to route to, gone again a minute later. A pass of eleven rounds that any
+        // one blip can end is a pass nobody can finish.
         //
         // Not when Spotify has asked us to wait, though: a cooldown is standing instruction
         // to stop, and repeating into it spends a request to be told so again.
-        let mut attempt = crate::spotify::codes_via_playlist(state, client_id, &pid, round).await;
+        let mut attempt = ask_round(state, client_id, round).await;
         if attempt.is_err() && state.cooldown_secs() == 0 {
-            attempt = crate::spotify::codes_via_playlist(state, client_id, &pid, round).await;
+            attempt = ask_round(state, client_id, round).await;
         }
         match attempt {
             Ok(answers) => {
@@ -536,16 +543,25 @@ pub async fn run(
 
     report.plays_updated = write_back(&known)?;
     report.remaining = lookup.len() - asked;
-
-    // Tidied up even when the pass stopped early, so an abandoned run doesn't leave a
-    // playlist sitting in the account. A failure here is worth saying out loud rather than
-    // swallowing, but not worth losing the codes over.
-    if let Err(e) = crate::spotify::drop_scratch_playlist(state, client_id, &pid).await {
-        if report.stopped.is_none() {
-            report.stopped = Some(e);
-        }
-    }
     Ok(report)
+}
+
+/// One round's worth of ids, asked forty-eight at a time and stitched back into the order
+/// they came in — the caller matches answers to ids positionally, so the order is the result.
+///
+/// Stops at the first failing request rather than keeping the answers before it. A partial
+/// round is not wrong, but the caller treats a round as all-or-nothing and the log is written
+/// once a round, so the next run simply asks again for what this one did not record.
+async fn ask_round(
+    state: &crate::spotify::AppState,
+    client_id: &str,
+    round: &[String],
+) -> Result<Vec<Option<crate::spotify::TrackEntry>>, String> {
+    let mut answers = Vec::with_capacity(round.len());
+    for chunk in round.chunks(PER_REQUEST) {
+        answers.extend(crate::spotify::codes_for_ids(state, client_id, chunk).await?);
+    }
+    Ok(answers)
 }
 
 #[cfg(test)]

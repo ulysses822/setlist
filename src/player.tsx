@@ -368,7 +368,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const explainSilence = useCallback(async () => {
     // A real SDK failure — no Premium, a bad init — is already the whole answer.
     if (errorRef.current) return;
-    const connected = await api.authStatus().catch(() => false);
+    const connected = await api.authStatus().then((a) => a.connected).catch(() => false);
     if (!connected) {
       setError("Not connected to Spotify. Connect from the Setup tab.");
     } else if (tokenFailureRef.current) {
