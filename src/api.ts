@@ -399,7 +399,7 @@ export const api = {
   // before it started recording that.
   authStatus: () => invoke<AuthStatus>("auth_status"),
   // One-time, minimal-scope refresh token for the GitHub Actions history poller. Confidential
-  // flow (client secret, no PKCE) so the token doesn't rotate; the secret isn't persisted.
+  // Authenticated with the client secret so the token doesn't rotate; the secret isn't persisted.
   mintHistoryToken: (clientSecret: string) =>
     invoke<string>("mint_history_token", { clientSecret }),
   // Write the listening-history logger (workflow + script) into the configured data repo.

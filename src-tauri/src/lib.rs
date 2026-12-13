@@ -121,7 +121,7 @@ fn auth_status(app: tauri::AppHandle) -> AuthStatus {
 
 /// Mint a minimal-scope (user-read-recently-played) refresh token for the GitHub Actions
 /// history poller. A separate grant from the app's login; returned to the UI, never stored.
-/// Uses the confidential flow (client secret, no PKCE) so the resulting token doesn't rotate
+/// Authenticates with the client secret, so the resulting token doesn't rotate
 /// — see `spotify::mint_history_token`. The secret is passed in transiently, not persisted.
 #[tauri::command]
 async fn mint_history_token(

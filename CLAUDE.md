@@ -191,6 +191,19 @@ March**, so ISRCs are still returned — the two changelogs have to be read toge
 endpoint answers `403 Forbidden` with no explanation, so `get_json` names the endpoint in its
 error; a 403 naming one of these is the endpoint being gone, not a scope or token problem.
 
+**Send PKCE even when authenticating with the client secret.** `mint_history_token` is the
+one grant here that holds a client secret, and it used to omit the `code_challenge` on the
+reasoning that a confidential client authenticates with its secret instead — which is how the
+flow is usually described and was how it worked. It started answering a bare `400`. What
+settled it was the differential: `scripts/get-refresh-token.mjs` kept working against the same
+client id, the same secret and the same redirect, and the only difference was that the script
+computes a challenge whether or not it has a secret. So that grant sends both now. The secret
+is still load-bearing for its own reason — it is what stops Spotify rotating the refresh token,
+and a rotating one is useless in a GitHub secret the poller cannot write back to.
+
+The general lesson is the differential, not the fix: two clients, one request apart, is worth
+more than any amount of reading about which flow is which.
+
 **Refresh tokens expire six months after authorization, and nothing extends them.** Spotify
 introduced this on 18 June 2026 and began enforcing it for existing apps on 20 July 2026. The
 clock runs from the authorization, not from last use, so a token refreshed every half hour

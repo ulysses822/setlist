@@ -503,12 +503,20 @@ async fn get_profile(state: &AppState, client_id: &str) -> Result<Profile, Strin
 /// carrying ONLY `user-read-recently-played`, independent of the app's own login (its own
 /// token family, so CI refreshes can't invalidate the app's token or vice versa).
 ///
-/// Uses the **confidential** Authorization Code flow (client secret, no PKCE) on purpose:
-/// Spotify only rotates refresh tokens for public/PKCE grants. A confidential grant yields a
-/// stable refresh token that survives repeated refreshes — which is what the poller needs,
-/// since it refreshes from a fixed GitHub secret and (unlike the app's `ensure_token`) has no
-/// way to persist a rotated token between runs. The secret is used transiently and the
-/// resulting token is returned for the user to store as a GitHub secret, never persisted here.
+/// Authenticates with the client secret **and** sends PKCE. The secret is the point: Spotify
+/// only rotates refresh tokens for public grants, and a rotating token is no use in a GitHub
+/// secret, because the poller refreshes from a fixed value and (unlike the app's
+/// `ensure_token`) has nowhere to persist a rotated one between runs.
+///
+/// The challenge went in later and for an unrelated reason. This flow omitted it on the
+/// reasoning that a confidential client authenticates with its secret instead, which is how
+/// the grant is usually described — and Spotify began answering a bare `400`, while
+/// `scripts/get-refresh-token.mjs` kept working against the same client id, secret and
+/// redirect. The only difference was that the script sends a challenge whether or not it has
+/// a secret. So this does too, and the secret still does its own job.
+///
+/// The secret is used transiently and the resulting token is returned for the user to store
+/// as a GitHub secret, never persisted here.
 pub async fn mint_history_token(
     state: &AppState,
     client_id: String,
@@ -520,10 +528,22 @@ pub async fn mint_history_token(
         );
     }
     let csrf = random_string(16);
+    let verifier = random_string(64);
 
-    // No code_challenge: this is the confidential flow, authenticated at token exchange by
-    // the client secret rather than PKCE.
-    let auth_url = authorize_url(&client_id, "user-read-recently-played", &csrf, None);
+    // PKCE *and* the client secret, which reads like belt and braces and is not. The secret
+    // is what stops Spotify rotating the refresh token on first use, and a rotating token is
+    // useless in a GitHub secret because the next run would hold a spent one. The challenge
+    // is separate: this flow omitted it, on the reasoning that a confidential client
+    // authenticates with its secret instead, and Spotify answered a bare `400` — while
+    // `scripts/get-refresh-token.mjs`, which sends both, kept working with the same client
+    // id, the same secret and the same redirect. So it sends both too.
+    let challenge = code_challenge(&verifier);
+    let auth_url = authorize_url(
+        &client_id,
+        "user-read-recently-played",
+        &csrf,
+        Some(&challenge),
+    );
     let code = authorize_via_browser(auth_url, csrf).await?;
 
     let resp = state
@@ -534,6 +554,7 @@ pub async fn mint_history_token(
             ("grant_type", "authorization_code"),
             ("code", code.as_str()),
             ("redirect_uri", REDIRECT_URI),
+            ("code_verifier", verifier.as_str()),
         ])
         .send()
         .await
@@ -725,9 +746,10 @@ mod tests {
         assert!(pkce.contains("scope=a%20b"), "{pkce}");
         assert!(pkce.contains("client_id=my%20id"), "{pkce}");
 
-        // The confidential flow (mint_history_token) authenticates at the token exchange.
-        let confidential = authorize_url("id", "a", "csrf", None);
-        assert!(!confidential.contains("code_challenge"), "{confidential}");
+        // Both grants send a challenge now, but the helper still has to be able to leave it
+        // out — the parameter is what says so.
+        let without = authorize_url("id", "a", "csrf", None);
+        assert!(!without.contains("code_challenge"), "{without}");
     }
 
     /// Every message this module shows points at the Setup tab rather than at a click, for the
