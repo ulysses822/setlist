@@ -424,6 +424,12 @@ const ROUND: usize = 1_000;
 /// demonstrated, and the two spare slots buy nothing worth a failed batch.
 const PER_REQUEST: usize = 48;
 
+/// Checked by the compiler rather than by a test, because a test would only fold the constant
+/// anyway. The next person to read "50" on the reference page and reach for it is who this is
+/// for: that page kept documenting this limit through the ten months the endpoint did not
+/// exist, so it is not evidence of anything.
+const _: () = assert!(PER_REQUEST > 0 && PER_REQUEST <= 50);
+
 /// Ask Spotify for every detail the log is missing and write them into it.
 ///
 /// Forty-eight at a time, which is what `codes_for_ids` is for. One request per track was
@@ -561,17 +567,6 @@ async fn ask_round(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_request_never_asks_for_more_ids_than_spotify_will_answer() {
-        // Spotify's reference page says fifty and that page has been wrong about this
-        // endpoint before — it went on documenting the limit through the ten months the
-        // endpoint did not exist. Forty-eight is what a probe against a real token actually
-        // demonstrated. Raising this past fifty on the strength of the page alone is the
-        // mistake this guards.
-        assert!(PER_REQUEST <= 50, "{PER_REQUEST}");
-        assert!(PER_REQUEST > 0);
-    }
 
     /// A line as the import writes one: no length, because the export has no track length in
     /// it, and a code only if one is given.
