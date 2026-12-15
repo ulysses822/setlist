@@ -113,6 +113,13 @@ notes, write the whole body — notes, then the workflow's existing text — to 
 them that file to paste in one go. Passing `publish: true` to the dispatch skips the draft but
 then the release ships with no notes at all, so it is only worth it when nobody wants any.
 
+Repository *settings* are the same class of refusal, and it is worth knowing before planning any
+work on how the repo presents itself. `PATCH /repos/{owner}/{repo}` (description, homepage,
+`has_discussions`) answers "Repository settings writes are not permitted through this proxy" and
+`PUT /repos/{owner}/{repo}/topics` answers the same for the path, both 403. The social preview
+image has no API at all, in any session. So topics, the About box and the preview card are
+always the user's to click; draft the exact values and hand them over.
+
 The GitHub REST **contents** API is also blocked for writes in cloud sessions: committing a
 file through it comes back 403 telling you to `git push` instead. For a change to a repo that
 isn't checked out — the user's data repo, say — clone it, commit, push. Use
