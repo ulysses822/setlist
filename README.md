@@ -1,5 +1,10 @@
 # Setlist
 
+[![Latest release](https://img.shields.io/github/v/release/ulysses822/setlist)](https://github.com/ulysses822/setlist/releases/latest)
+[![CI](https://github.com/ulysses822/setlist/actions/workflows/ci.yml/badge.svg)](https://github.com/ulysses822/setlist/actions/workflows/ci.yml)
+[![Downloads](https://img.shields.io/github/downloads/ulysses822/setlist/total)](https://github.com/ulysses822/setlist/releases)
+[![License: GPL-3.0-only](https://img.shields.io/github/license/ulysses822/setlist)](LICENSE)
+
 A Windows desktop app that mirrors your Spotify playlists into pretty-printed JSON in a git
 repo you own, gives you an editor over those files, and only writes to Spotify when you
 explicitly send. Spotify reorders playlists on a mis-drag, greys tracks out without notice,
@@ -9,6 +14,9 @@ is the answer to all three.
 ![Setlist with a 194-track playlist open: the mood radar and the seven feature readings beside
 it, the per-track metric columns below, the playlist sidebar with a track count against each
 name, and the playback bar.](docs/screenshots/library.png)
+
+**[Download the latest installer](https://github.com/ulysses822/setlist/releases/latest)** —
+Windows only, and you bring your own Spotify Client ID. [Download](#download) covers both.
 
 ## What it does
 
