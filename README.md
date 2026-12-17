@@ -276,6 +276,7 @@ subprocess behind the version-control panel. PRs welcome from someone who can ru
 | `templates/poll-plays.{mjs,yml}` | History logger scaffolded into your data repo |
 | `scripts/get-refresh-token.mjs` | One-time scoped-token mint (CLI, dependency-free) |
 | `app-icon.png` | Icon master — `npm run tauri icon app-icon.png` regenerates `src-tauri/icons/` |
+| `docs/social-card.html` | Source for `docs/social-preview.png`, the card GitHub shows on a link |
 
 ## License
 
