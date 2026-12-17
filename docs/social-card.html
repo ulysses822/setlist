@@ -1,9 +1,17 @@
 <!doctype html>
 <!--
   Source for docs/social-preview.png, the 1280x640 card GitHub shows when the
-  repo is linked anywhere (Settings -> General -> Social preview). Kept rather
-  than thrown away because the screenshot inside it goes stale every time the
-  UI moves, and re-cropping it by eye costs more than re-running this.
+  repo is linked anywhere (Settings -> General -> Social preview).
+
+  Centred, and with no screenshot in it. The app's window is portrait (882x1114)
+  and this card is landscape, so every attempt to place the screenshot ended up
+  cropping or bleeding it off an edge, which read as lopsided at every size. A
+  single centred axis has nothing to balance.
+
+  The headline names a person rather than describing the software. Django and
+  beets both do this, and the alternative - a category plus a list of
+  attributes, "a privacy-first, open-source X for Y" - is the shape every
+  forgettable tagline on every comparable project's homepage takes.
 
   Render it with the pre-installed Chromium, which is outside the project and
   CommonJS, so the absolute path and default import are both required:
@@ -16,8 +24,9 @@
     await p.screenshot({ path: "docs/social-preview.png" });
     await b.close();
 
-  GitHub caps the upload at 1 MB, which rules out rendering at 2x: the same
-  card at deviceScaleFactor 2 comes out at roughly 1.5 MB.
+  GitHub caps the upload at 1 MB. Rendering at deviceScaleFactor 2 for sharper
+  text would be about 1.5 MB, so this stays at 1x, which is the size GitHub
+  asks for anyway.
 -->
 <html lang="en-AU">
 <head>
@@ -36,21 +45,23 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  /* The accent glow sits behind the wordmark so the green reads as the app's,
-     not as a gradient for its own sake. */
+  /* Centred layout, so the glow is centred too. Lifting it slightly above the
+     middle puts the brightest part behind the wordmark rather than the chips. */
   .glow {
     position: absolute;
-    left: -220px; top: -260px;
-    width: 900px; height: 900px;
-    background: radial-gradient(circle, rgb(29 185 84 / 0.20) 0%, rgb(29 185 84 / 0.06) 38%, transparent 68%);
+    left: 50%; top: 50%;
+    width: 1100px; height: 1100px;
+    transform: translate(-50%, -58%);
+    background: radial-gradient(circle, rgb(29 185 84 / 0.16) 0%, rgb(29 185 84 / 0.05) 40%, transparent 68%);
   }
 
   .copy {
     position: absolute;
-    left: 76px; top: 0;
-    width: 620px; height: 640px;
-    display: flex; flex-direction: column; justify-content: center;
-    gap: 26px;
+    inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 30px;
+    text-align: center;
   }
 
   .brand { display: flex; align-items: center; gap: 18px; }
@@ -67,77 +78,30 @@
   }
   h1 em { font-style: normal; color: #1db954; }
 
-  p {
-    font-size: 23px; line-height: 1.48; color: #9da7b3;
-    max-width: 560px;
-  }
+  /* The headline carries the point of view, so this can go back to being a
+     plain descriptor without reading as filler. */
+  p { font-size: 23px; line-height: 1.5; color: #9da7b3; max-width: 800px; }
 
-  .chips { display: flex; gap: 10px; margin-top: 4px; }
+  .chips { display: flex; gap: 10px; }
   .chip {
     font-size: 17px; font-weight: 500; color: #9da7b3;
     padding: 9px 16px; border-radius: 999px;
     border: 1px solid #2a313c; background: #161b22;
   }
   .chip.accent { color: #5ee08f; border-color: rgb(29 185 84 / 0.45); background: #14271b; }
-
-  /* Bleeds off the right and bottom edges: the window keeps reading as a real
-     one rather than a cropped rectangle floating in the middle. */
-  /* A bezel rather than a crop edge: the app's own padding is only ~24px and
-     scales down with the shot, so headings ended up sitting on the frame. The
-     breathing room is set here instead. */
-  .shot {
-    position: absolute;
-    right: 72px; top: 68px;
-    width: 493px;
-    padding: 18px 18px 0;
-    background: #161b22;
-    border-radius: 20px 20px 0 0;
-    border: 1px solid #3a4454;
-    border-bottom: none;
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.10),
-      0 0 0 6px rgb(13 17 23 / 0.9),
-      0 40px 90px rgb(0 0 0 / 0.75);
-  }
-
-  .shot .inner {
-    overflow: hidden;
-    border-radius: 9px 9px 0 0;
-    border: 1px solid #2a313c;
-    border-bottom: none;
-  }
-  /* Cropped to the main panel alone, at measured edges rather than by eye: x=281
-     (just inside its own left border at 280, so its 24px of padding survives)
-     and y=90 (the top of the playlist header's green band, below the nav bar,
-     which is otherwise left empty and reads as a broken UI). */
-  .shot img { display: block; width: 670px; margin-left: -214px; margin-top: -68px; }
-
-  .fade {
-    position: absolute;
-    right: 72px; bottom: 0; width: 493px; height: 150px;
-    background: linear-gradient(to bottom, transparent, #0d1117 88%);
-  }
-
 </style>
 </head>
 <body>
   <div class="glow"></div>
-
   <div class="copy">
-    <div class="brand">
-      <img src="../app-icon.png" alt="">
-      <span>Setlist</span>
-    </div>
-    <h1>Version-control your<br><em>Spotify playlists</em></h1>
-    <p>Mirrored into git as JSON you own. Every change staged and diffed before it reaches Spotify.</p>
+    <div class="brand"><img src="../app-icon.png" alt=""><span>Setlist</span></div>
+    <h1>A playlist manager for people who<br><em>take playlists too seriously</em></h1>
+    <p>Edit, clean up, analyse and archive your Spotify library. Every playlist stays a file you own.</p>
     <div class="chips">
       <div class="chip accent">Windows desktop app</div>
       <div class="chip">Tauri + Rust</div>
       <div class="chip">GPL-3.0</div>
     </div>
   </div>
-
-  <div class="shot"><div class="inner"><img src="screenshots/library.png" alt=""></div></div>
-  <div class="fade"></div>
 </body>
 </html>
