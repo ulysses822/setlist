@@ -92,10 +92,11 @@
     overflow: hidden;
     box-shadow: 0 32px 80px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.03);
   }
-  /* Cropped at the main panel's own left edge (measured at x=276, nudged to 292 so the nav tabs crop clean,
-     so the window renders 1:1 and stays crisp): the sidebar is texture, the
-     Send to Spotify button and the mood radar are the point. */
-  .shot img { display: block; width: 882px; margin-left: -292px; }
+  /* Cropped to the main panel alone, at measured edges rather than by eye: x=292
+     (just past the nav tabs, whose bar is otherwise left empty and reads as a
+     broken UI) and y=90 (the top of the playlist header's green band). Native
+     width, so the window renders 1:1 and stays crisp. */
+  .shot img { display: block; width: 882px; margin-left: -292px; margin-top: -90px; }
 
   .fade {
     position: absolute;
